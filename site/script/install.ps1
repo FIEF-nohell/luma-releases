@@ -6,7 +6,7 @@
 # What it does: finds the newest Luma build in github.com/FIEF-nohell/luma-releases, downloads the zip and its
 # SHA256 file, checks the hash, installs into %LOCALAPPDATA%\Programs\Luma (no administrator rights needed) and
 # adds a Start menu shortcut. Your sessions and settings live in %LOCALAPPDATA%\Luma and are never touched.
-# Running it again updates Luma in place.
+# Running it again updates Luma in place; it changes nothing when the program folder holds sessions.
 #
 # Options (environment variables, because "irm | iex" cannot pass parameters):
 #   $env:LUMA_VERSION     = "v0.1.0-dev.cb13b6d"   install this release tag instead of the newest
@@ -17,6 +17,7 @@
 #
 # Parameters used by the Luma app's own update (it downloads and checks the zip itself, then runs this script):
 #   -ZipPath <file> -Sha256 <hex>   install this zip (checked against the hash before anything moves), no GitHub lookup
+#                                   (after a successful install its folder goes when it is %TEMP%\luma-update-<32 hex>)
 #   -Tag <tag>                      written into the luma.installed marker
 #   -WaitPid <pid>                  first wait (up to 60 s) for that process to end
 #   -Start                          start the new luma.exe at the end
@@ -56,7 +57,7 @@ function Install-Luma {
 
     $transcribing = $false
     if ($LogPath) {
-        New-Item -ItemType Directory -Path (Split-Path ([IO.Path]::GetFullPath($LogPath)) -Parent) -Force | Out-Null
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($LogPath))) | Out-Null
         Start-Transcript -LiteralPath ([IO.Path]::GetFullPath($LogPath)) -Append | Out-Null
         $transcribing = $true
     }
@@ -79,25 +80,62 @@ function Install-Luma {
 
         # Only ever delete a folder that holds a Luma install (or nothing at all).
         function Assert-LumaFolder([string]$dir) {
-            if (-not (Test-Path $dir)) { return }
+            if (-not (Test-Path -LiteralPath $dir)) { return }
             $items = @(Get-ChildItem -LiteralPath $dir -Force)
             if ($items.Count -eq 0) { return }
-            if (-not (Test-Path (Join-Path $dir "luma.exe")) -or -not (Test-Path (Join-Path $dir $marker))) {
+            if (-not (Test-Path -LiteralPath (Join-Path $dir "luma.exe")) -or -not (Test-Path -LiteralPath (Join-Path $dir $marker))) {
                 throw "$dir is not empty and is not a Luma install made by this script. Choose another folder with `$env:LUMA_INSTALL_DIR."
             }
         }
 
         function Assert-NotRunning([string]$dir) {
-            $exe = Join-Path $dir "luma.exe"
-            $running = Get-Process -Name luma, luma-cli -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path -like "$dir\*") }
+            $prefix = $dir.TrimEnd("\") + "\"
+            $running = Get-Process -Name luma, luma-cli -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) }
             if ($running) { throw "Luma is running from $dir. Close it and run the script again." }
         }
 
         # The shortcut is ours only when it points into this install folder (an MSI or another copy may own Luma.lnk).
         function Test-ShortcutOurs {
-            if (-not (Test-Path $shortcut)) { return $false }
+            if (-not (Test-Path -LiteralPath $shortcut)) { return $false }
             $target = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath
             return ($target -and $target.StartsWith($InstallDir.TrimEnd("\") + "\", [StringComparison]::OrdinalIgnoreCase))
+        }
+
+        # Sessions are never removed with the program: a folder this script replaces or removes (the program folder
+        # and its .new and .old leftovers) must not hold a known sessions folder or a session.
+        function Test-Inside([string]$path, [string]$root) {
+            $p = [IO.Path]::GetFullPath($path).TrimEnd("\") + "\"
+            return $p.StartsWith(([IO.Path]::GetFullPath($root).TrimEnd("\") + "\"), [StringComparison]::OrdinalIgnoreCase)
+        }
+        function Get-SessionRoots {
+            $roots = @(Join-Path $env:LOCALAPPDATA "Luma\Sessions")
+            foreach ($cfg in @((Join-Path $env:LOCALAPPDATA "Luma\luma.json"), (Join-Path $InstallDir "luma.json"))) {
+                if (-not (Test-Path -LiteralPath $cfg -PathType Leaf)) { continue }
+                try {
+                    $root = (Get-Content -LiteralPath $cfg -Raw | ConvertFrom-Json).settings."files.sessionsRoot"
+                    if ($root -is [string] -and $root -and [IO.Path]::IsPathRooted($root)) { $roots += $root }
+                } catch { Say "could not read $cfg; looking for session.json files only." }
+            }
+            return $roots
+        }
+        function Assert-NoSessions([string[]]$dirs) {
+            $roots = @(Get-SessionRoots)
+            foreach ($dir in $dirs) {
+                if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
+                $why = $null
+                foreach ($r in $roots) {
+                    if (-not $why -and (Test-Path -LiteralPath $r) -and (Test-Inside $r $dir)) { $why = "the sessions folder $r lies inside it" }
+                }
+                if (-not $why) {
+                    $hit = Get-ChildItem -LiteralPath $dir -Recurse -Force -File -Filter "session.json" -ErrorAction SilentlyContinue |
+                        Where-Object { $_.Name -eq "session.json" } | Select-Object -First 1
+                    if ($hit) { $why = "it holds the session $($hit.DirectoryName)" }
+                }
+                if ($why) {
+                    throw "$dir holds Luma sessions ($why). Move them out of the program folder first (or point the Sessions folder setting elsewhere and move them). Nothing was changed."
+                }
+            }
         }
 
         # The app's update starts this script while Luma is still closing: wait for it.
@@ -112,7 +150,8 @@ function Install-Luma {
         if ($Uninstall) {
             Assert-LumaFolder $InstallDir
             Assert-NotRunning $InstallDir
-            if (Test-Path $InstallDir) { Remove-Item -LiteralPath $InstallDir -Recurse -Force }
+            Assert-NoSessions @($InstallDir)
+            if (Test-Path -LiteralPath $InstallDir) { Remove-Item -LiteralPath $InstallDir -Recurse -Force }
             if (Test-ShortcutOurs) { Remove-Item -LiteralPath $shortcut -Force }
             Say "removed $InstallDir and its Start menu shortcut. Sessions and settings in $(Join-Path $env:LOCALAPPDATA 'Luma') are kept."
             Say "next time use: irm https://getluma.nohelll.com/script/uninstall.ps1 | iex (it also removes MSI installs and asks about your data)"
@@ -140,9 +179,10 @@ function Install-Luma {
 
         Assert-LumaFolder $InstallDir
         Assert-NotRunning $InstallDir
+        Assert-NoSessions @($InstallDir, "$InstallDir.new", "$InstallDir.old")
 
         $work = Join-Path ([IO.Path]::GetTempPath()) ("luma-install-" + [Guid]::NewGuid().ToString("N"))
-        New-Item -ItemType Directory -Path $work | Out-Null
+        [IO.Directory]::CreateDirectory($work) | Out-Null
         try {
             if ($ZipPath) {
                 $zip = $ZipPath
@@ -166,29 +206,28 @@ function Install-Luma {
             $unpacked = Join-Path $work "unpacked"
             Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
             $source = Join-Path $unpacked "Luma"
-            if (-not (Test-Path (Join-Path $source "luma.exe"))) { throw "The zip has no Luma\luma.exe." }
+            if (-not (Test-Path -LiteralPath (Join-Path $source "luma.exe"))) { throw "The zip has no Luma\luma.exe." }
 
             # Replace the program folder: stage next to it, then swap, so a failure leaves the old version usable.
-            $parent = Split-Path $InstallDir -Parent
-            New-Item -ItemType Directory -Path $parent -Force | Out-Null
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($InstallDir.TrimEnd("\"))) | Out-Null
             $staged = "$InstallDir.new"
             $old = "$InstallDir.old"
-            foreach ($d in @($staged, $old)) { if (Test-Path $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
+            foreach ($d in @($staged, $old)) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
             Move-Item -LiteralPath $source -Destination $staged
             Set-Content -LiteralPath (Join-Path $staged $marker) -Value $releaseTag -Encoding ascii
-            if (Test-Path $InstallDir) { Move-Item -LiteralPath $InstallDir -Destination $old }
+            if (Test-Path -LiteralPath $InstallDir) { Move-Item -LiteralPath $InstallDir -Destination $old }
             try {
                 Move-Item -LiteralPath $staged -Destination $InstallDir
             } catch {
-                if (Test-Path $old) { Move-Item -LiteralPath $old -Destination $InstallDir }
+                if (Test-Path -LiteralPath $old) { Move-Item -LiteralPath $old -Destination $InstallDir }
                 throw
             }
-            if (Test-Path $old) { Remove-Item -LiteralPath $old -Recurse -Force }
+            if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
         } finally {
             Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
         }
 
-        if (-not $NoShortcut -and (Test-Path $shortcut) -and -not (Test-ShortcutOurs)) {
+        if (-not $NoShortcut -and (Test-Path -LiteralPath $shortcut) -and -not (Test-ShortcutOurs)) {
             Say "kept the existing Start menu shortcut, it belongs to another Luma install."
         } elseif (-not $NoShortcut) {
             $shell = New-Object -ComObject WScript.Shell
@@ -198,6 +237,18 @@ function Install-Luma {
             $link.IconLocation = (Join-Path $InstallDir "assets\icons\luma.ico") + ",0"
             $link.Description = "Luma: video to 3D point cloud"
             $link.Save()
+        }
+
+        # The app's own download folder (%TEMP%\luma-update-<32 hex>, holding the zip) is not needed any more.
+        if ($ZipPath) {
+            $zipDir = [IO.Path]::GetDirectoryName($ZipPath)
+            $tempDir = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd("\")
+            if ([IO.Path]::GetFileName($zipDir) -cmatch '^luma-update-[0-9a-f]{32}$' -and
+                [string]::Equals([IO.Path]::GetDirectoryName($zipDir), $tempDir, [StringComparison]::OrdinalIgnoreCase) -and
+                -not ($LogPath -and (Test-Inside $LogPath $zipDir))) {
+                Remove-Item -LiteralPath $zipDir -Recurse -Force -ErrorAction SilentlyContinue
+                if (Test-Path -LiteralPath $zipDir) { Say "could not remove the download $zipDir" } else { Say "removed the download $zipDir" }
+            }
         }
 
         Say "done. Start Luma from the Start menu or run: & '$(Join-Path $InstallDir 'luma.exe')'"
