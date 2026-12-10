@@ -96,149 +96,55 @@ function start() {
     return { tris, tri, quad, box, lathe, ellipsoid, grid, wheel };
   }
 
-  // ---------- subjects ----------
-  function buildCar() {
+  // ---------- the subject: a ribbon sculpture ----------
+  // A Moebius ribbon swept along a trefoil knot: the band turns three half turns on its way round, so it has one
+  // side and one edge. It breathes in width, has a little thickness, and is coloured in a cyclic violet, teal and gold
+  // gradient that shifts with the surface direction (an iridescent finish) with soft highlights. It stands on a low
+  // round plinth on a round, ring patterned floor that fades out at the edge.
+  function buildSculpture() {
     const B = builder();
-    const L = 1.9, WX = [0.62, -0.6], R = 0.175, WZ = 0.385;
-    // Paint: deep ultramarine metallic with a hard highlight and fine flake.
-    const paintBase = [0.05, 0.08, 0.34];
-    const gloss = (n) => Math.pow(Math.max(0, dot(n, HALF)), 18) * 0.75;
-    const yt = (t) => 0.28 + 0.13 * sstep(0, 1, clamp((1 - t) / 0.6, 0, 1)) - 0.05 * sstep(0, 1, clamp((0.1 - t) / 0.1, 0, 1));
-    const yb = (t) => 0.11 + 0.05 * Math.pow(Math.abs(2 * t - 1), 6);
-    const hw = (t) => {
-      const x = (t - 0.5) * L;
-      let w = 0.42 * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(2 * t - 1), 4)), 0.3) * (1 - 0.07 * t);
-      for (const wx of WX) w += 0.03 * Math.exp(-Math.pow((x - wx) / 0.22, 2));
-      return w;
+    const stops = [[0.58, 0.45, 1.0], [0.18, 0.74, 0.76], [0.97, 0.74, 0.36]];
+    const palette = (t) => { t = ((t % 1) + 1) % 1; const f = t * stops.length, i = Math.floor(f), k = smooth(f - i); return mix3(stops[i], stops[(i + 1) % stops.length], k); };
+    const finish = (u, edge) => (p, n) => {
+      const iri = 0.09 * dot(n, norm([0.6, 0.3, 0.75]));
+      let c = palette(u / (Math.PI * 2) + iri);
+      if (edge) c = mix3(c, [1, 0.93, 0.8], 0.35);
+      const spec = Math.pow(Math.abs(dot(n, HALF)), 24) * 0.55, rim = Math.pow(1 - Math.abs(n[1]), 3) * 0.08;
+      return [c[0] * 0.86 + spec + rim, c[1] * 0.86 + spec + rim, c[2] * 0.86 + spec + rim];
     };
-    const body = (p, n) => {
-      const x = p[0], y = p[1], az = Math.abs(p[2]);
-      for (const wx of WX) if (az > 0.22 && Math.hypot(x - wx, y - R) < R + 0.04) return [0.025, 0.025, 0.03];
-      if (x > L / 2 - 0.07 && y > 0.21 && y < 0.27 && az > 0.13 && az < 0.33) return [0.96, 0.96, 1.0];
-      if (x > L / 2 - 0.05 && y < 0.2) return [0.04, 0.04, 0.05];
-      if (x < -L / 2 + 0.06 && y > 0.3 && y < 0.345) return [0.95, 0.12, 0.2];
-      if (y < 0.15) return [0.05, 0.05, 0.06];
-      // Car paint look: dark base, the sky reflected on upward faces, a bright horizon line, a hard highlight.
-      const flake = (Math.sin(p[0] * 311 + p[2] * 173) * Math.sin(p[1] * 257)) * 0.025;
-      const up = Math.max(0, n[1]), sky = up * up;
-      const horizon = Math.exp(-Math.pow((n[1] - 0.12) / 0.07, 2)) * 0.45;
-      const g = gloss(n) + horizon;
-      const c = mix3(paintBase, [0.32, 0.42, 0.95], sky * 0.8);
-      return [c[0] + g + flake, c[1] + g + flake, c[2] + g * 0.9 + flake];
-    };
-    const rows = [], NT = 96, NA = 48;
-    for (let i = 0; i <= NT; i++) {
-      const t = i / NT, x = (t - 0.5) * L, h = hw(t), y0 = yb(t), y1 = yt(t), yc = (y0 + y1) / 2, hh = (y1 - y0) / 2, row = [];
-      for (let j = 0; j < NA; j++) {
-        const a = (j / NA) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-        const sy = Math.sign(s) * Math.pow(Math.abs(s), 2 / 3.2), sz = Math.sign(c) * Math.pow(Math.abs(c), 2 / 3.2);
-        row.push([x, yc + hh * sy, h * sz * (1 - 0.14 * Math.max(0, s))]);
-      }
-      rows.push(row);
-    }
-    B.grid(rows, body, 1.5, true);
-    // Cabin: a fastback glasshouse with a painted roof strip.
-    const cabin = [], NC = 40;
-    for (let i = 0; i <= NC; i++) {
-      const u = i / NC, t = lerp(0.26, 0.7, u), x = (t - 0.5) * L, base = yt(t) - 0.02;
-      const hump = Math.pow(Math.sin(Math.PI * Math.pow(u, 0.75)), 0.55), top = 0.17 * hump, hwc = 0.33 * Math.pow(Math.sin(Math.PI * u), 0.3) + 0.001, row = [];
-      for (let j = 0; j <= 24; j++) {
-        const a = (j / 24) * Math.PI, c = Math.cos(a), s = Math.sin(a);
-        row.push([x, base + top * Math.pow(s, 2 / 3), hwc * Math.sign(c) * Math.pow(Math.abs(c), 2 / 3)]);
-      }
-      cabin.push(row);
-    }
-    const glass = (p, n) => {
-      const t = p[0] / L + 0.5, u = clamp((t - 0.26) / 0.44, 0, 1), hump = Math.pow(Math.sin(Math.PI * Math.pow(u, 0.75)), 0.55);
-      const roofY = yt(t) - 0.02 + 0.17 * hump;
-      if (p[1] > roofY - 0.025 && Math.abs(p[2]) < 0.2) return body(p, n);
-      const streak = Math.pow(Math.max(0, Math.sin(p[0] * 9 + p[1] * 14)), 30) * 0.35 + Math.pow(Math.max(0, dot(n, HALF)), 10) * 0.4;
-      const sk = Math.max(0, n[1]) * 0.12;
-      return [0.06 + streak + sk, 0.08 + streak + sk, 0.13 + streak + sk * 1.6];
-    };
-    B.grid(cabin, glass, 1.3);
-    // Spoiler, mirrors.
-    B.box(-0.86, 0.445, 0, 0.1, 0.018, 0.7, body, 2);
-    for (const z of [-0.2, 0.2]) B.box(-0.84, 0.42, z, 0.03, 0.05, 0.03, body, 2);
-    for (const z of [-0.37, 0.37]) B.box(0.22, 0.42, z, 0.06, 0.035, 0.08, body, 3);
-    // Wheels: tyre tread, sidewall and a five spoke rim.
-    const tyre = () => [0.06, 0.06, 0.07];
-    for (const wx of WX) for (const side of [-1, 1]) {
-      const cz = side * WZ;
-      const face = (p) => {
-        const dx = p[0] - wx, dy = p[1] - R, r = Math.hypot(dx, dy) / R;
-        if (r > 0.68) return r > 0.95 ? [0.05, 0.05, 0.06] : [0.09, 0.09, 0.1];
-        const spoke = Math.cos(Math.atan2(dy, dx) * 5);
-        if (r < 0.14) return [0.55, 0.56, 0.6];
-        return spoke > 0.55 || r > 0.6 ? [0.74, 0.76, 0.8] : r > 0.4 && r < 0.55 && spoke < -0.5 ? [0.85, 0.75, 0.15] : [0.06, 0.06, 0.07];
-      };
-      B.wheel(wx, R, cz, R, 0.11, 30, tyre, face, 2.2);
-    }
-    // Turntable on a garage floor.
-    const table = (p) => { const r = Math.hypot(p[0], p[2]); if (Math.abs(r - 1.18) < 0.012) return [0.6, 0.55, 1.0]; const s = 0.5 + 0.5 * Math.sin(Math.atan2(p[2], p[0]) * 60); return [0.16 + s * 0.03, 0.16 + s * 0.03, 0.19 + s * 0.03]; };
-    B.lathe(0, 0, Array.from({ length: 9 }, (_, i) => [(i / 8) * 1.25, 0.012]), 48, table, 0.3);
-    const floor = (p) => { const gx = Math.abs(((p[0] + 10) % 0.4) - 0.2), gz = Math.abs(((p[2] + 10) % 0.4) - 0.2); return gx > 0.19 || gz > 0.19 ? [0.3, 0.3, 0.36] : [0.12, 0.12, 0.15]; };
-    B.quad([-1.6, 0, -1.6], [-1.6, 0, 1.6], [1.6, 0, 1.6], [1.6, 0, -1.6], floor, 0.12);
-    return { tris: B.tris, target: [0, 0.27, 0], height: 0.65, scale: 1.05, unit: 2.35, yaw: 0.9 };
-  }
-
-  function buildRoom() {
-    const B = builder();
-    const wood = (p) => { const s = 0.5 + 0.5 * Math.sin(p[0] * 60 + Math.sin(p[2] * 9) * 3 + p[1] * 8); return [lerp(0.47, 0.62, s), lerp(0.30, 0.41, s), lerp(0.17, 0.24, s)]; };
-    const rug = (p) => { const r = Math.hypot(p[0], p[2]); const band = Math.floor(r * 7.5 + 1e-4) % 3; return band === 0 ? hex(0x34345a) : band === 1 ? hex(0x6e6a92) : hex(0xb8b2c9); };
-    const floorC = (p) => { const s = 0.5 + 0.5 * Math.sin(p[0] * 11) * Math.sin(p[2] * 13); return [0.22 + s * 0.05, 0.22 + s * 0.05, 0.25 + s * 0.05]; };
-    const solid = (h) => { const c = hex(h); return () => c; };
-    const leaf = (p) => { const s = 0.5 + 0.5 * Math.sin(p[0] * 40 + p[1] * 31 + p[2] * 27); return [lerp(0.2, 0.36, s), lerp(0.42, 0.6, s), lerp(0.18, 0.26, s)]; };
-    B.quad([-1.2, 0, -1.2], [-1.2, 0, 1.2], [1.2, 0, 1.2], [1.2, 0, -1.2], floorC, 0.35);
-    B.lathe(0, 0, Array.from({ length: 9 }, (_, i) => [i / 7.5, 0.004]), 40, rug, 0.9);
-    const cx = -0.3, cz = 0.05;
-    B.box(cx, 0.45, cz, 0.48, 0.05, 0.46, wood, 1.4);
-    for (const [dx, dz] of [[-0.21, -0.2], [0.21, -0.2], [-0.21, 0.2], [0.21, 0.2]]) B.box(cx + dx, 0.215, cz + dz, 0.04, 0.43, 0.04, wood, 2.5);
-    for (const dx of [-0.21, 0.21]) B.box(cx + dx, 0.71, cz - 0.2, 0.045, 0.48, 0.04, wood, 2.5);
-    for (const y of [0.62, 0.76, 0.9]) B.box(cx, y, cz - 0.2, 0.42, 0.06, 0.025, wood, 2.2);
-    B.box(cx + 0.03, 0.4925, cz + 0.04, 0.3, 0.035, 0.22, solid(0x8a3b4a), 3);
-    B.box(cx + 0.01, 0.5275, cz + 0.05, 0.26, 0.035, 0.19, solid(0xd9d2bf), 3);
-    B.box(cx + 0.04, 0.56, cz + 0.03, 0.22, 0.03, 0.17, solid(0x3b6ea5), 3);
-    const px = 0.5, pz = -0.2;
-    B.lathe(px, pz, [[0.0, 0.0], [0.12, 0.0], [0.16, 0.06], [0.17, 0.3], [0.19, 0.33], [0.15, 0.33]], 28, solid(0x3f5f8a), 2.2);
-    B.ellipsoid([px, 0.5, pz], [0.17, 0.153, 0.17], 0.18, leaf, 2.2);
-    B.ellipsoid([px + 0.12, 0.62, pz + 0.05], [0.13, 0.117, 0.13], 0.18, leaf, 2.2);
-    B.ellipsoid([px - 0.08, 0.7, pz - 0.04], [0.12, 0.108, 0.12], 0.18, leaf, 2.2);
-    B.ellipsoid([px + 0.02, 0.8, pz + 0.02], [0.09, 0.081, 0.09], 0.18, leaf, 2.2);
-    const sx = 0.45, sz = 0.42;
-    B.lathe(sx, sz, [[0, 0.36], [0.17, 0.36], [0.17, 0.33], [0.04, 0.32], [0.035, 0.02], [0.12, 0.0]], 24, solid(0x2b2b33), 1.6);
-    B.lathe(sx + 0.02, sz, [[0, 0.361], [0.045, 0.361], [0.045, 0.45], [0.04, 0.45]], 18, solid(0xe8e4dc), 4);
-    return { tris: B.tris, target: [0, 0.38, 0], height: 1.0, scale: 1, unit: 1, yaw: 0 };
-  }
-
-  function buildStatue() {
-    const B = builder();
-    const marble = (p, n) => {
-      const v = Math.pow(Math.abs(Math.sin(p[0] * 13 + Math.sin(p[1] * 9 + p[2] * 7) * 2.5 + p[2] * 8)), 16);
-      const g = Math.pow(Math.max(0, dot(n, HALF)), 14) * 0.25;
-      return [0.88 - v * 0.4 + g, 0.87 - v * 0.38 + g, 0.85 - v * 0.3 + g];
-    };
-    const stone = (p) => { const s2 = 0.5 + 0.5 * Math.sin(p[1] * 90) * Math.sin(p[0] * 7 + p[2] * 5); return [0.2 + s2 * 0.04, 0.2 + s2 * 0.04, 0.23 + s2 * 0.04]; };
-    B.box(0, 0.05, 0, 0.7, 0.1, 0.7, stone, 1);
-    B.box(0, 0.24, 0, 0.56, 0.28, 0.56, stone, 1);
-    B.box(0, 0.4, 0, 0.62, 0.04, 0.62, stone, 1.2);
-    // A (2,3) torus knot swept with a round tube: a marble sculpture, standing on the plinth.
-    const cy = 0.78, Rk = 0.21, tube = 0.075, NU = 260, NV = 18;
-    const knot = (u) => { const r = Rk * (1 + 0.45 * Math.cos(3 * u)); return [r * Math.cos(2 * u), cy + Rk * 0.9 * Math.sin(3 * u) * 1.2, r * Math.sin(2 * u)]; };
-    const rows = [];
+    const cy = 0.74, sc = 0.128;
+    const curve = (u) => [sc * (Math.sin(u) + 2 * Math.sin(2 * u)), cy + sc * 1.05 * (Math.cos(u) - 2 * Math.cos(2 * u)), sc * 1.2 * -Math.sin(3 * u)];
+    const centre = [0, cy, 0];
+    const NU = small ? 420 : 640, NV = 8, TH = 0.009;
+    const frames = [];
     for (let i = 0; i <= NU; i++) {
-      const u = (i / NU) * Math.PI * 2, p = knot(u), q = knot(u + 0.01);
-      const T = norm(sub(q, p)), Nn = norm(cross(T, [0.3, 1, 0.2])), Bn = cross(T, Nn), row = [];
-      for (let j = 0; j < NV; j++) {
-        const a = (j / NV) * Math.PI * 2, c = Math.cos(a) * tube, sn = Math.sin(a) * tube;
-        row.push([p[0] + Nn[0] * c + Bn[0] * sn, p[1] + Nn[1] * c + Bn[1] * sn, p[2] + Nn[2] * c + Bn[2] * sn]);
-      }
-      rows.push(row);
+      const u = (i / NU) * Math.PI * 2, p = curve(u), T = norm(sub(curve(u + 0.002), curve(u - 0.002)));
+      const r = sub(p, centre), N = norm(sub(r, T.map((x) => x * dot(r, T)))), Bv = cross(T, N);
+      const tw = 1.5 * u, d = [0, 1, 2].map((k) => Math.cos(tw) * N[k] + Math.sin(tw) * Bv[k]);
+      const nr = cross(T, d), wdt = 0.085 + 0.035 * Math.sin(3 * u + 0.6);
+      frames.push({ u, p, d, nr, wdt });
     }
-    B.grid(rows, marble, 2.6, true);
-    const floor = (p) => { const s2 = (Math.floor((p[0] + 10) / 0.3) + Math.floor((p[2] + 10) / 0.3)) % 2; return s2 ? [0.17, 0.17, 0.21] : [0.24, 0.24, 0.29]; };
-    B.quad([-1.2, 0, -1.2], [-1.2, 0, 1.2], [1.2, 0, 1.2], [1.2, 0, -1.2], floor, 0.22);
-    return { tris: B.tris, target: [0, 0.6, 0], height: 1.15, scale: 1.0, unit: 1.4, yaw: 0.35 };
+    const at = (f, s, side) => [0, 1, 2].map((k) => f.p[k] + f.d[k] * f.wdt * s + f.nr[k] * TH * side);
+    for (let i = 0; i < NU; i++) {
+      const f0 = frames[i], f1 = frames[i + 1];
+      for (let j = 0; j < NV; j++) {
+        const s0 = -1 + (2 * j) / NV, s1 = -1 + (2 * (j + 1)) / NV;
+        for (const side of [1, -1]) B.quad(at(f0, s0, side), at(f1, s0, side), at(f1, s1, side), at(f0, s1, side), finish(f0.u, false), 4.2);
+      }
+      for (const s of [-1, 1]) B.quad(at(f0, s, 1), at(f1, s, 1), at(f1, s, -1), at(f0, s, -1), finish(f0.u, true), 4.2);
+    }
+    // Plinth: a low turned stone drum with a thin violet inlay.
+    const stone = (p) => { const r = Math.hypot(p[0], p[2]); if (p[1] > 0.205 && p[1] < 0.215 && r > 0.25) return [0.66, 0.6, 1.0]; const g = 0.5 + 0.5 * Math.sin(p[1] * 140); return [0.13 + g * 0.025, 0.13 + g * 0.025, 0.17 + g * 0.03]; };
+    B.lathe(0, 0, [[0, 0.24], [0.27, 0.24], [0.29, 0.22], [0.29, 0.2], [0.25, 0.185], [0.22, 0.07], [0.3, 0.05], [0.32, 0.0]], 64, stone, 1.1);
+    // Round floor: rings that thin out and darken towards the edge.
+    const floor = (p) => { const r = Math.hypot(p[0], p[2]), ring = Math.abs(((r * 6.5) % 1) - 0.5) < 0.06 ? 1 : 0, fade = 1 - sstep(0.4, 1.6, r); return [(0.13 + ring * 0.16) * fade + 0.05, (0.13 + ring * 0.14) * fade + 0.05, (0.17 + ring * 0.24) * fade + 0.07]; };
+    const firstFloor = B.tris.length;
+    for (let i = 0; i < 10; i++) {
+      const r0 = 0.32 + i * 0.13, r1 = r0 + 0.13;
+      B.lathe(0, 0, [[r0, 0.002], [r1, 0.002]], 72, floor, 0.42 * Math.pow(1 - i / 10, 1.6));
+    }
+    for (let i = firstFloor; i < B.tris.length; i++) B.tris[i].noMesh = true; // the floor stays points in the mesh look
+    return { tris: B.tris, target: [0, 0.6, 0], height: 1.2, scale: 1.0, unit: 1.6, yaw: 0.35 };
   }
 
   // ---------- turn a subject into GPU buffers ----------
@@ -299,7 +205,7 @@ function start() {
       fills.push(...f[0], ...f[1], ...f[2], ...f[0], ...f[2], ...f[3]);
     }
     for (let i = 0; i < NCAM - 1; i++) addLine(cams[i].eye, cams[i + 1].eye);
-    const mt = tris.filter((t) => t.area > 1e-7);
+    const mt = tris.filter((t) => t.area > 1e-7 && !t.noMesh);
     const mPos = new Float32Array(mt.length * 9), mNrm = new Float32Array(mt.length * 9), mCol = new Float32Array(mt.length * 9), mBar = new Float32Array(mt.length * 9);
     mt.forEach((t, i) => {
       const cen = [0, 1, 2].map((k) => (t.a[k] + t.b[k] + t.c[k]) / 3), col = t.col(cen, t.n);
@@ -364,7 +270,7 @@ function start() {
       // Hover glow: points near the cursor light up in the accent.
       vec2 nd = gl_Position.xy / gl_Position.w;
       float glow = uHover.z * (1.0 - smoothstep(0.0, 0.16, length((nd - uHover.xy) * vec2(uAspect, 1.0))));
-      vCol = mix(vCol, vec3(0.78, 0.72, 1.0), glow * 0.55);
+      vCol = mix(vCol, vec3(0.86, 0.82, 1.0), glow * 0.4);
       vSplat = uSplat;
       float size = uSize * mix(0.6, 1.0, t) * mix(1.0, 2.4, uSparse * t) * (1.0 + glow * 0.5 + band * 0.6) * mix(1.0, 2.7, uSplat);
       gl_PointSize = vAlpha < 0.01 ? 0.0 : max(1.0, size * uScale / gl_Position.w);
@@ -398,7 +304,7 @@ function start() {
 
   // Dynamic lines: the sweep square and the measuring tape.
   const dynBuf = gl.createBuffer(), dynVao = gl.createVertexArray();
-  gl.bindVertexArray(dynVao); gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf); gl.bufferData(gl.ARRAY_BUFFER, 64 * 3 * 4, gl.DYNAMIC_DRAW);
+  gl.bindVertexArray(dynVao); gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf); gl.bufferData(gl.ARRAY_BUFFER, 256 * 3 * 4, gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null);
   function drawDyn(verts, color, alpha, vp, shiftV) {
     gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(verts));
@@ -424,10 +330,7 @@ function start() {
   }
 
   // ---------- subjects, built on demand ----------
-  const builders = { car: buildCar, room: buildRoom, statue: buildStatue };
-  const clouds = {};
-  const cloudFor = (name) => clouds[name] || (clouds[name] = makeCloud(builders[name]()));
-  let cloud = cloudFor("car");
+  const cloud = makeCloud(buildSculpture());
 
   // ---------- stages, driven by scroll ----------
   const S = (assemble, sparse, frust, viridis, mesh, splat, dist, elev, yaw, dim) => ({ assemble, sparse, frust, viridis, mesh, splat, dist, elev, yaw, dim });
@@ -542,19 +445,10 @@ function start() {
   // ---------- the viewer bar ----------
   const bar = document.querySelector(".viewer");
   const hint = document.getElementById("viewer-hint");
-  if (hint && window.matchMedia("(pointer: coarse)").matches) hint.textContent = "Swipe sideways to orbit. Pinch to zoom.";
-  const defaultHint = hint ? hint.textContent : "";
   function press(group, btn) { group.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === btn))); }
-  let sweep = null, sceneName = "car";
+  // On load a laser sweep scans the sculpture in from the floor up.
+  let sweep = reduce.matches ? null : { t0: performance.now() + 250, ms: 2400 };
   if (bar) {
-    bar.querySelectorAll("[data-scene]").forEach((b) => b.addEventListener("click", () => {
-      press(b.parentElement, b);
-      sceneName = b.dataset.scene;
-      cloud = cloudFor(sceneName);
-      measure.pts = []; updateMeasureHint();
-      user.yaw = 0; user.pitch = 0; user.vyaw = 0;
-      if (!reduce.matches) sweep = { t0: performance.now() };
-    }));
     bar.querySelectorAll("[data-look]").forEach((b) => b.addEventListener("click", () => { press(b.parentElement, b); look.mode = b.dataset.look; }));
     const mb = bar.querySelector("[data-measure]");
     mb.addEventListener("click", () => {
@@ -566,7 +460,7 @@ function start() {
   }
   function updateMeasureHint() {
     if (!hint) return;
-    hint.textContent = !measure.on ? defaultHint : measure.pts.length === 1 ? "Now tap a second point." : measure.pts.length === 2 ? "Tap again to start a new measurement." : "Tap two points on the subject.";
+    hint.textContent = measure.pts.length === 1 ? "Tap a second point" : measure.pts.length === 2 ? "Tap again to start over" : "Tap two points on the sculpture";
   }
 
   // ---------- loop ----------
@@ -580,7 +474,7 @@ function start() {
   window.addEventListener("resize", resize);
 
   const t0 = performance.now();
-  let introDone = reduce.matches, yawAuto = 0, last = t0;
+  let introDone = true, yawAuto = 0, last = t0;
   root.classList.add("gl-ready");
   const IRIS = [0.663, 0.608, 1.0];
 
@@ -593,7 +487,7 @@ function start() {
     heroWeight = 1 - sstep(0.15, 0.7, s);
     const def = cloud.def;
 
-    if (!reduce.matches && now > user.idleUntil && !drag) yawAuto += dt * 0.07;
+    if (!reduce.matches && now > user.idleUntil && !drag) yawAuto += dt * 0.06;
     if (!drag) { user.yaw += user.vyaw; user.vyaw *= reduce.matches ? 0 : Math.exp(-dt * 4); }
     pointer.sx = lerp(pointer.sx, pointer.x, 1 - Math.exp(-dt * 3)); pointer.sy = lerp(pointer.sy, pointer.y, 1 - Math.exp(-dt * 3));
 
@@ -604,7 +498,7 @@ function start() {
     const frust = Math.max(cur.frust, (1 - introE) * 0.9);
     let sweepY = 1e3;
     if (sweep) {
-      const st = clamp((now - sweep.t0) / 1700, 0, 1);
+      const st = clamp((now - sweep.t0) / sweep.ms, 0, 1);
       sweepY = lerp(-0.04, def.height + 0.06, smooth(st));
       if (st >= 1) sweep = null;
     }
@@ -618,7 +512,7 @@ function start() {
     const eye = [tg[0] + Math.sin(yaw) * Math.cos(elev) * dist, tg[1] + Math.sin(elev) * dist, tg[2] + Math.cos(yaw) * Math.cos(elev) * dist];
     const proj = perspective(0.75, aspect, 0.03, 40);
     const vp = mul(proj, lookAt(eye, tg));
-    const shiftV = wide ? [0.34 * (1 - cur.dim * 0.6), 0] : [0, lerp(0.3, 0.24, heroWeight)];
+    const shiftV = wide ? [0.34 * (1 - cur.dim * 0.6), 0] : [0, lerp(0.3, 0.34, heroWeight)];
     lastVP = vp; lastShift = shiftV;
 
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -662,8 +556,9 @@ function start() {
     }
     gl.depthMask(false);
     if (sweep) {
-      const r = 1.3 * def.scale, y = sweepY;
-      drawDyn([-r, y, -r, r, y, -r, r, y, -r, r, y, r, r, y, r, -r, y, r, -r, y, r, -r, y, -r], IRIS, 0.9, vp, shiftV);
+      const r = 0.62, y = sweepY, ring = [];
+      for (let i = 0; i < 64; i++) { const a0 = (i / 64) * Math.PI * 2, a1 = ((i + 1) / 64) * Math.PI * 2; ring.push(Math.cos(a0) * r, y, Math.sin(a0) * r, Math.cos(a1) * r, y, Math.sin(a1) * r); }
+      drawDyn(ring, IRIS, 0.75, vp, shiftV);
     }
     // Measuring tape: crosses on the picked points and the line between them, drawn on top.
     let labelShown = false;
