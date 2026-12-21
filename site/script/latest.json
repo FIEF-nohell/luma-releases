@@ -2,18 +2,18 @@
   "schema": 1,
   "product": "Luma",
   "channel": "dev",
-  "version": "0.1.0",
-  "tag": "v0.1.0-dev.61bf6c5",
-  "commit": "61bf6c510377bda3b3549a9c8c37a0ce1a069476",
-  "build_time": "2026-12-17T10:53:16Z",
-  "published": "2026-12-17T10:53:54Z",
-  "release_url": "https://github.com/FIEF-nohell/luma-releases/releases/tag/v0.1.0-dev.61bf6c5",
+  "version": "0.1.1",
+  "tag": "v0.1.1-dev.7ea9f1e",
+  "commit": "7ea9f1efc4c29618df67a697beb153f4ff8bebc1",
+  "build_time": "2026-12-21T10:26:31Z",
+  "published": "2026-12-21T10:34:01Z",
+  "release_url": "https://github.com/FIEF-nohell/luma-releases/releases/tag/v0.1.1-dev.7ea9f1e",
   "assets": {
     "zip": {
-      "name": "Luma-0.1.0-win-x64.zip",
-      "url": "https://github.com/FIEF-nohell/luma-releases/releases/download/v0.1.0-dev.61bf6c5/Luma-0.1.0-win-x64.zip",
-      "size": 134341836,
-      "sha256": "46cf62cdb7138eb9fafeef1119cf41984d8fa3fb59d640fbc3dd0201d99df71a"
+      "name": "Luma-0.1.1-win-x64.zip",
+      "url": "https://github.com/FIEF-nohell/luma-releases/releases/download/v0.1.1-dev.7ea9f1e/Luma-0.1.1-win-x64.zip",
+      "size": 134532548,
+      "sha256": "f647b2d6ff6d807601e01026cade348f5648841338f5116bcc93eb22b99c29bd"
     }
   }
 }
