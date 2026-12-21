@@ -12,12 +12,66 @@
       document.body.removeChild(t); ok ? resolve() : reject();
     });
   }
+  var home = document.querySelector(".bar .home");
   document.querySelectorAll("button[data-copy]").forEach(function (b) {
     b.addEventListener("click", function () {
-      copyText(b.getAttribute("data-copy")).then(function () { b.textContent = "Copied"; }, function () { b.textContent = "Select and copy"; });
-      setTimeout(function () { b.textContent = "Copy"; }, 1600);
+      copyText(b.getAttribute("data-copy")).then(function () {
+        b.textContent = "Copied"; b.classList.add("done");
+        // A ring goes out from the orbit mark once (CSS, off with reduced motion).
+        if (home) { home.classList.remove("pulse"); void home.offsetWidth; home.classList.add("pulse"); }
+      }, function () { b.textContent = "Select and copy"; });
+      setTimeout(function () { b.textContent = "Copy"; b.classList.remove("done"); }, 1600);
     });
   });
+
+  // The Motion button: switches html.fx (every effect) at run time, keeps the choice in localStorage ("luma.motion")
+  // and tells the scene ("luma-motion"). The view stays on what the visitor was reading although the pinned run
+  // changes the page's height.
+  var root = document.documentElement, motion = document.getElementById("motion");
+  function motionOn() { return root.classList.contains("fx"); }
+  function labelMotion() {
+    if (!motion) return;
+    motion.setAttribute("aria-pressed", String(motionOn()));
+    motion.title = root.classList.contains("os-reduce") && !motionOn()
+      ? "Your system asks for less motion; turn on to see the animations"
+      : motionOn() ? "Turn the animations off" : "Turn the animations on";
+  }
+  labelMotion();
+  if (motion) motion.addEventListener("click", function () {
+    var anchor = document.elementFromPoint(window.innerWidth / 2, Math.min(window.innerHeight - 1, 120));
+    var before = anchor ? anchor.getBoundingClientRect().top : 0;
+    var on = !motionOn();
+    root.classList.toggle("fx", on);
+    try { localStorage.setItem("luma.motion", on ? "on" : "off"); } catch (e) { /* private mode: the choice lasts for this page */ }
+    labelMotion();
+    if (anchor && anchor.isConnected) window.scrollBy(0, anchor.getBoundingClientRect().top - before);
+    window.dispatchEvent(new CustomEvent("luma-motion", { detail: { on: on } }));
+  });
+
+  // Reveals (they show only while html.fx is set): pictures uncover from left to right behind a scan line and
+  // headings rise out of a mask, once each, when they come into view. Elements are always marked when seen, so
+  // nothing stays covered when motion is switched on later.
+  var reveal = document.querySelectorAll(".reveal, .head");
+  {
+    if ("IntersectionObserver" in window) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) {
+          if (!e.isIntersecting) return;
+          var el = e.target, img = el.querySelector("img");
+          io.unobserve(el);
+          if (!img || img.complete) el.classList.add("in");
+          else {
+            img.addEventListener("load", function () { el.classList.add("in"); }, { once: true });
+            img.addEventListener("error", function () { el.classList.add("in"); }, { once: true });
+          }
+        });
+      }, { threshold: 0.2 });
+      reveal.forEach(function (el) { io.observe(el); });
+      window.lumaReveal = io; // keep a reference so the observer lives as long as the page
+    } else {
+      reveal.forEach(function (el) { el.classList.add("in"); });
+    }
+  }
 
   var lines = document.querySelectorAll("[data-build]");
   var zips = document.querySelectorAll("[data-zip]");

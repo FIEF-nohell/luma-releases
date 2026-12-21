@@ -1,18 +1,37 @@
 // Luma landing page scene, plain WebGL2, no libraries.
-// A ribbon sculpture built from triangles and sampled into a point cloud, drawn in the viewport of the hero (the
-// canvas fills its box, not the page). On first load every point flies out of the video frame it was "filmed" in,
-// past the capture cameras. The visitor can orbit and zoom, switch the look (colour, depth, splat, mesh), show the
-// capture cameras and measure between two points. The loop sleeps while the viewport is off screen.
+// A ribbon sculpture built from triangles and sampled into a point cloud. Two canvases use it:
+// - the hero viewport (#scene): on first load every point flies out of the video frame it was "filmed" in, past the
+//   capture cameras. The visitor can orbit and zoom, switch the look (colour, depth, splat, mesh), show the capture
+//   cameras, run a laser scan that reveals the colour, and measure between two points; points part around the
+//   pointer like dust, far points are softer and dimmer.
+// - the pinned run in "How it works" (#story): the scroll scrubs the stages of a run in both directions (frames,
+//   camera poses and a sparse cloud, dense depth, the fused cloud, the mesh, the splat).
+// Each loop sleeps while its canvas is off screen or the tab is hidden. With reduced motion the hero shows its final
+// state without motion and the run stays a plain list.
 
-const canvas = document.getElementById("scene");
 const root = document.documentElement;
-const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-const gl = canvas && canvas.getContext("webgl2", { antialias: true, alpha: true, premultipliedAlpha: false, powerPreference: "high-performance" });
+// Motion follows html.fx: the head script sets it from the visitor's choice (the Motion button, kept in
+// localStorage), "?motion" or "?nomotion", else from the system's reduced motion setting. The Motion button changes
+// it at run time and sends "luma-motion".
+const reduce = { get matches() { return !root.classList.contains("fx"); } };
+const context = (c) => c && c.getContext("webgl2", { antialias: true, alpha: true, premultipliedAlpha: false, powerPreference: "high-performance" });
 
-if (!gl) root.classList.add("no-gl");
-else start();
+const heroCanvas = document.getElementById("scene");
+const heroGl = context(heroCanvas);
+if (!heroGl) root.classList.add("no-gl");
+else start(heroCanvas, heroGl, "hero");
 
-function start() {
+const storyCanvas = document.getElementById("story");
+let storyStarted = false;
+function startStory() {
+  if (storyStarted || !storyCanvas || reduce.matches) return;
+  const storyGl = context(storyCanvas);
+  if (storyGl) { storyStarted = true; start(storyCanvas, storyGl, "story"); }
+}
+startStory();
+window.addEventListener("luma-motion", startStory);
+
+function start(canvas, gl, mode) {
   // ---------- helpers ----------
   let seed = 7;
   const rnd = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -258,20 +277,28 @@ function start() {
       vec3 p = mix(aFrame, aPos, t) + vec3(0.0, sin(3.14159 * t) * 0.18, 0.0);
       float keep = mix(1.0, 0.06, uSparse);
       float vis = mix(1.0, 1.0 - smoothstep(keep - 0.015, keep, aRnd.x), t);
-      // Scan sweep: points above the laser are not scanned yet; the band at the laser glows.
-      vis *= step(aPos.y, uSweep);
+      // Scan sweep: points above the laser are not scanned yet and show as faint grey dust; the band at the laser
+      // glows; below it the colour is revealed.
+      float scanned = step(aPos.y, uSweep);
       float band = exp(-abs(aPos.y - uSweep) * 38.0) * step(uSweep, 50.0);
-      float dn = (distance(p, uEye) - uDepth.x) / (uDepth.y - uDepth.x);
+      float dn = clamp((distance(p, uEye) - uDepth.x) / (uDepth.y - uDepth.x), 0.0, 1.0);
       vCol = mix(aCol, viridis(1.0 - dn), uViridis * t);
+      vCol = mix(vec3(dot(vCol, vec3(0.3, 0.59, 0.11)) * 0.7), vCol, scanned);
       vCol = mix(vCol, vec3(0.91), band * 0.9);
-      vAlpha = vis * (1.0 - 0.8 * uMesh);
+      // Depth of field: far points are dimmer and smaller.
+      vCol *= mix(1.06, 0.6, dn);
+      vAlpha = vis * mix(0.6, 1.0, scanned) * (1.0 - 0.8 * uMesh);
       gl_Position = shifted(uVP * vec4(p, 1.0));
-      // Hover glow: points near the cursor light up in the accent.
+      // Pointer: points near the cursor light up a little and part around it like dust, then settle.
       vec2 nd = gl_Position.xy / gl_Position.w;
-      float glow = uHover.z * (1.0 - smoothstep(0.0, 0.16, length((nd - uHover.xy) * vec2(uAspect, 1.0))));
-      vCol = mix(vCol, vec3(0.91), glow * 0.4);
+      vec2 off = (nd - uHover.xy) * vec2(uAspect, 1.0);
+      float r2 = dot(off, off);
+      float glow = uHover.z * (1.0 - smoothstep(0.0, 0.16, sqrt(r2)));
+      vec2 away = r2 > 1e-6 ? off / sqrt(r2) : vec2(0.0);
+      gl_Position.xy += away / vec2(uAspect, 1.0) * uHover.z * 0.045 * exp(-r2 * 60.0) * (0.6 + 0.8 * aRnd.x) * gl_Position.w;
+      vCol = mix(vCol, vec3(0.91), glow * 0.3);
       vSplat = uSplat;
-      float size = uSize * mix(0.6, 1.0, t) * mix(1.0, 2.4, uSparse * t) * (1.0 + glow * 0.5 + band * 0.6) * mix(1.0, 2.7, uSplat);
+      float size = uSize * mix(0.6, 1.0, t) * mix(1.0, 2.4, uSparse * t) * (1.0 + glow * 0.4 + band * 0.6) * mix(1.0, 2.7, uSplat) * mix(1.15, 0.75, dn);
       gl_PointSize = vAlpha < 0.01 ? 0.0 : max(1.0, size * uScale / gl_Position.w);
     }`, head + `
     in vec3 vCol; in float vAlpha; in float vSplat; out vec4 o;
@@ -342,11 +369,18 @@ function start() {
     S(1, 0, 0.2, 1, 0, 0, 3.0, 0.34, 1.45, 0), // 3 dense depth
     S(1, 0, 0, 0, 0, 0, 2.7, 0.30, 2.05, 0),   // 4 fusion
     S(1, 0, 0, 0, 1, 0, 2.8, 0.48, 2.65, 0),   // 5 mesh
-    S(1, 0, 0, 0, 0.55, 0, 3.3, 0.42, 3.2, 1), // the rest of the page
+    S(1, 0, 0, 0, 0, 1, 2.9, 0.40, 3.3, 0),    // 6 splat
   ];
   const keys = Object.keys(heroStage());
-  // The page has no scroll story any more: the viewport always shows the hero stage.
-  function scrollStage() { return 0; }
+  // The hero always shows the hero stage; the story maps the scroll through its pinned block onto stages 1 to 6.
+  const storyBlock = mode === "story" ? canvas.closest(".story") : null;
+  const captions = storyBlock ? [...storyBlock.querySelectorAll(".story-steps li")] : [];
+  let shownCaption = -1;
+  function scrollStage() {
+    if (!storyBlock) return 0;
+    const r = storyBlock.getBoundingClientRect(), span = Math.max(1, r.height - window.innerHeight);
+    return 1 + clamp(-r.top / span, 0, 1) * 5;
+  }
   function stateAt(s) {
     const i = clamp(Math.floor(s), 0, stages.length - 1), j = Math.min(i + 1, stages.length - 1);
     const a = stages[i] || heroStage(), b = stages[j] || heroStage();
@@ -355,14 +389,14 @@ function start() {
   }
 
   // ---------- interaction in the hero ----------
-  const hero = document.querySelector(".viewport");
+  const hero = mode === "hero" ? canvas.closest(".viewport") : null;
   const box = () => canvas.getBoundingClientRect();
   const user = { yaw: 0, pitch: 0, zoom: 1, vyaw: 0, idleUntil: 0 };
-  const pointer = { x: 0, y: 0, sx: 0, sy: 0, ndc: [0, 0], over: false };
+  const pointer = { x: 0, y: 0, sx: 0, sy: 0, ndc: [0, 0], sn: [0, 0], k: 0, over: false };
   const pointers = new Map();
   let drag = null, pinch = null, heroWeight = 1;
   const interactive = (el) => el.closest("a, button, code, .cmd, .viewer, input");
-  const label = document.getElementById("measure-label");
+  const label = hero ? document.getElementById("measure-label") : null;
   const measure = { on: false, pts: [] };
   let lastVP = null, lastShift = [0, 0];
 
@@ -376,6 +410,7 @@ function start() {
   }, { passive: true });
   document.addEventListener("pointerleave", () => { pointer.over = false; });
 
+  if (hero) {
   hero.addEventListener("pointerdown", (e) => {
     if (interactive(e.target) || heroWeight < 0.5) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -417,6 +452,8 @@ function start() {
     user.zoom = clamp(user.zoom * Math.exp(e.deltaY * 0.004), 0.5, 1.9);
   }, { passive: false });
 
+  }
+
   // Measure: the front-most point within reach of the tap, on screen.
   function pick(cx, cy) {
     if (!lastVP) return;
@@ -439,13 +476,15 @@ function start() {
   }
 
   // ---------- the viewer bar ----------
-  const bar = document.querySelector(".viewer");
-  const hint = document.getElementById("viewer-hint");
+  const bar = hero ? hero.querySelector(".viewer") : null;
+  const hint = hero ? document.getElementById("viewer-hint") : null;
   function press(group, btn) { group.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === btn))); }
   // The laser sweep of the old page is off: the first load assembles the cloud from the video frames instead.
   let sweep = null;
   if (bar) {
     bar.querySelectorAll("[data-look]").forEach((b) => b.addEventListener("click", () => { press(b.parentElement, b); look.mode = b.dataset.look; status(); }));
+    const sb = bar.querySelector("[data-scan]");
+    if (sb) sb.addEventListener("click", () => { sweep = { t0: performance.now(), ms: reduce.matches ? 1 : 2600 }; });
     const cb = bar.querySelector("[data-cams]");
     if (cb) cb.addEventListener("click", () => { look.cams = !look.cams; cb.setAttribute("aria-pressed", String(look.cams)); status(); });
     const mb = bar.querySelector("[data-measure]");
@@ -457,7 +496,7 @@ function start() {
     });
   }
   // The status bar under the viewport, like the app's: what is shown and how many points.
-  const statusEl = document.getElementById("viewer-status");
+  const statusEl = hero ? document.getElementById("viewer-status") : null;
   const names = { color: "Color", depth: "Depth", splat: "Splat", mesh: "Mesh" };
   function status() {
     if (!statusEl) return;
@@ -481,9 +520,14 @@ function start() {
   window.addEventListener("resize", resize);
   if ("ResizeObserver" in window) new ResizeObserver(resize).observe(canvas);
 
-  const t0 = performance.now();
+  let t0 = performance.now();
   let introDone = reduce.matches, yawAuto = 0, last = t0;
-  root.classList.add("gl-ready");
+  // Motion switched at run time: on replays the assembly from the frames, off shows the final state at once.
+  window.addEventListener("luma-motion", () => {
+    if (reduce.matches) { introDone = true; sweep = null; }
+    else if (mode === "hero") { t0 = performance.now(); introDone = false; }
+  });
+  root.classList.add(mode === "hero" ? "gl-ready" : "story-ready");
   const ACCENT = [0.91, 0.91, 0.91]; // the Graphite accent #E8E8E8
 
   function frame(now) {
@@ -493,6 +537,10 @@ function start() {
     const k = reduce.matches ? 1 : 1 - Math.exp(-dt * 5);
     for (const key of keys) cur[key] = lerp(cur[key], target[key], k);
     heroWeight = 1 - sstep(0.15, 0.7, s);
+    if (captions.length) {
+      const k = clamp(Math.round(s) - 1, 0, captions.length - 1);
+      if (k !== shownCaption) { captions.forEach((c, i) => c.classList.toggle("on", i === k)); shownCaption = k; }
+    }
     const def = cloud.def;
 
     if (!reduce.matches && now > user.idleUntil && !drag) yawAuto += dt * 0.06;
@@ -520,7 +568,8 @@ function start() {
     const eye = [tg[0] + Math.sin(yaw) * Math.cos(elev) * dist, tg[1] + Math.sin(elev) * dist, tg[2] + Math.cos(yaw) * Math.cos(elev) * dist];
     const proj = perspective(0.75, aspect, 0.03, 40);
     const vp = mul(proj, lookAt(eye, tg));
-    const shiftV = [0, 0];
+    // The story keeps the scene right of its captions on wide screens.
+    const shiftV = mode !== "story" ? [0, 0] : aspect > 1.2 ? [0.3, 0] : [0, 0.28];
     lastVP = vp; lastShift = shiftV;
 
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -550,7 +599,11 @@ function start() {
     gl.uniform3fv(u.uEye, eye); gl.uniform2f(u.uDepth, dist - 1.1 * def.scale, dist + 0.9 * def.scale);
     gl.uniform1f(u.uAssemble, assemble); gl.uniform1f(u.uSparse, cur.sparse); gl.uniform1f(u.uViridis, cur.viridis);
     gl.uniform1f(u.uMesh, sweep ? 0 : cur.mesh); gl.uniform1f(u.uSplat, cur.splat); gl.uniform1f(u.uSweep, sweepY);
-    gl.uniform3f(u.uHover, pointer.ndc[0], pointer.ndc[1], pointer.over && !measure.on ? heroWeight * assemble : 0); gl.uniform1f(u.uAspect, aspect);
+    // The pointer field follows the cursor with a short lag and fades in and out, so the points part and settle.
+    const fk = 1 - Math.exp(-dt * 10);
+    pointer.sn = [lerp(pointer.sn[0], pointer.ndc[0], fk), lerp(pointer.sn[1], pointer.ndc[1], fk)];
+    pointer.k = lerp(pointer.k, pointer.over && !measure.on && !reduce.matches ? heroWeight * assemble : 0, 1 - Math.exp(-dt * 4));
+    gl.uniform3f(u.uHover, pointer.sn[0], pointer.sn[1], pointer.k); gl.uniform1f(u.uAspect, aspect);
     gl.uniform1f(u.uScale, (canvas.height * proj[5]) / 2); gl.uniform1f(u.uSize, small ? 0.0125 : 0.0095);
     gl.depthMask(cur.mesh < 0.05 && cur.splat < 0.5);
     gl.bindVertexArray(cloud.pointVao); gl.drawArrays(gl.POINTS, 0, N);
@@ -591,15 +644,18 @@ function start() {
     }
     if (label) label.hidden = !labelShown;
     gl.depthMask(true);
-    if (visible) requestAnimationFrame(frame); else running = false;
+    if (visible && !document.hidden) requestAnimationFrame(frame); else running = false;
   }
   // Sleep while the viewport is off screen.
   let visible = true, running = true;
   if ("IntersectionObserver" in window) {
     new IntersectionObserver((entries) => {
       visible = entries[0].isIntersecting;
-      if (visible && !running) { running = true; last = performance.now(); requestAnimationFrame(frame); }
+      if (visible && !running && !document.hidden) { running = true; last = performance.now(); requestAnimationFrame(frame); }
     }).observe(canvas);
   }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && visible && !running) { running = true; last = performance.now(); requestAnimationFrame(frame); }
+  });
   requestAnimationFrame(frame);
 }
