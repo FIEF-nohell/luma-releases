@@ -98,17 +98,17 @@ function start() {
 
   // ---------- the subject: a ribbon sculpture ----------
   // A Moebius ribbon swept along a trefoil knot: the band turns three half turns on its way round, so it has one
-  // side and one edge. It breathes in width, has a little thickness, and is coloured in a cyclic violet, teal and gold
-  // gradient that shifts with the surface direction (an iridescent finish) with soft highlights. It stands on a low
+  // side and one edge. It breathes in width, has a little thickness, and is coloured like Luma's own viewer: neutral
+  // greys from near white to graphite that shift with the surface direction, with soft highlights. It stands on a low
   // round plinth on a round, ring patterned floor that fades out at the edge.
   function buildSculpture() {
     const B = builder();
-    const stops = [[0.58, 0.45, 1.0], [0.18, 0.74, 0.76], [0.97, 0.74, 0.36]];
+    const stops = [[0.9, 0.9, 0.9], [0.5, 0.5, 0.51], [0.74, 0.74, 0.74]];
     const palette = (t) => { t = ((t % 1) + 1) % 1; const f = t * stops.length, i = Math.floor(f), k = smooth(f - i); return mix3(stops[i], stops[(i + 1) % stops.length], k); };
     const finish = (u, edge) => (p, n) => {
       const iri = 0.09 * dot(n, norm([0.6, 0.3, 0.75]));
       let c = palette(u / (Math.PI * 2) + iri);
-      if (edge) c = mix3(c, [1, 0.93, 0.8], 0.35);
+      if (edge) c = mix3(c, [1, 1, 1], 0.35);
       const spec = Math.pow(Math.abs(dot(n, HALF)), 24) * 0.55, rim = Math.pow(1 - Math.abs(n[1]), 3) * 0.08;
       return [c[0] * 0.86 + spec + rim, c[1] * 0.86 + spec + rim, c[2] * 0.86 + spec + rim];
     };
@@ -133,11 +133,11 @@ function start() {
       }
       for (const s of [-1, 1]) B.quad(at(f0, s, 1), at(f1, s, 1), at(f1, s, -1), at(f0, s, -1), finish(f0.u, true), 4.2);
     }
-    // Plinth: a low turned stone drum with a thin violet inlay.
-    const stone = (p) => { const r = Math.hypot(p[0], p[2]); if (p[1] > 0.205 && p[1] < 0.215 && r > 0.25) return [0.66, 0.6, 1.0]; const g = 0.5 + 0.5 * Math.sin(p[1] * 140); return [0.13 + g * 0.025, 0.13 + g * 0.025, 0.17 + g * 0.03]; };
+    // Plinth: a low turned stone drum with a thin light inlay.
+    const stone = (p) => { const r = Math.hypot(p[0], p[2]); if (p[1] > 0.205 && p[1] < 0.215 && r > 0.25) return [0.91, 0.91, 0.91]; const g = 0.5 + 0.5 * Math.sin(p[1] * 140); return [0.14 + g * 0.025, 0.14 + g * 0.025, 0.14 + g * 0.025]; };
     B.lathe(0, 0, [[0, 0.24], [0.27, 0.24], [0.29, 0.22], [0.29, 0.2], [0.25, 0.185], [0.22, 0.07], [0.3, 0.05], [0.32, 0.0]], 64, stone, 1.1);
     // Round floor: rings that thin out and darken towards the edge.
-    const floor = (p) => { const r = Math.hypot(p[0], p[2]), ring = Math.abs(((r * 6.5) % 1) - 0.5) < 0.06 ? 1 : 0, fade = 1 - sstep(0.4, 1.6, r); return [(0.13 + ring * 0.16) * fade + 0.05, (0.13 + ring * 0.14) * fade + 0.05, (0.17 + ring * 0.24) * fade + 0.07]; };
+    const floor = (p) => { const r = Math.hypot(p[0], p[2]), ring = Math.abs(((r * 6.5) % 1) - 0.5) < 0.06 ? 1 : 0, fade = 1 - sstep(0.4, 1.6, r); const v = (0.13 + ring * 0.18) * fade + 0.05; return [v, v, v]; };
     const firstFloor = B.tris.length;
     for (let i = 0; i < 10; i++) {
       const r0 = 0.32 + i * 0.13, r1 = r0 + 0.13;
@@ -264,13 +264,13 @@ function start() {
       float band = exp(-abs(aPos.y - uSweep) * 38.0) * step(uSweep, 50.0);
       float dn = (distance(p, uEye) - uDepth.x) / (uDepth.y - uDepth.x);
       vCol = mix(aCol, viridis(1.0 - dn), uViridis * t);
-      vCol = mix(vCol, vec3(0.86, 0.82, 1.0), band * 0.9);
+      vCol = mix(vCol, vec3(0.91), band * 0.9);
       vAlpha = vis * (1.0 - 0.8 * uMesh);
       gl_Position = shifted(uVP * vec4(p, 1.0));
       // Hover glow: points near the cursor light up in the accent.
       vec2 nd = gl_Position.xy / gl_Position.w;
       float glow = uHover.z * (1.0 - smoothstep(0.0, 0.16, length((nd - uHover.xy) * vec2(uAspect, 1.0))));
-      vCol = mix(vCol, vec3(0.86, 0.82, 1.0), glow * 0.4);
+      vCol = mix(vCol, vec3(0.91), glow * 0.4);
       vSplat = uSplat;
       float size = uSize * mix(0.6, 1.0, t) * mix(1.0, 2.4, uSparse * t) * (1.0 + glow * 0.5 + band * 0.6) * mix(1.0, 2.7, uSplat);
       gl_PointSize = vAlpha < 0.01 ? 0.0 : max(1.0, size * uScale / gl_Position.w);
@@ -298,7 +298,7 @@ function start() {
       float l = 0.38 + 0.62 * abs(dot(normalize(vN), normalize(vec3(0.35, 1.0, 0.45))));
       vec3 d = fwidth(vBar); vec3 e = smoothstep(vec3(0.0), d * 1.0, vBar);
       float wire = 1.0 - min(min(e.x, e.y), e.z);
-      vec3 c = mix(vCol * l, vec3(0.663, 0.608, 1.0), wire * 0.5);
+      vec3 c = mix(vCol * l, vec3(0.91), wire * 0.5);
       o = vec4(c, uAlpha);
     }`);
 
@@ -476,7 +476,7 @@ function start() {
   const t0 = performance.now();
   let introDone = true, yawAuto = 0, last = t0;
   root.classList.add("gl-ready");
-  const IRIS = [0.663, 0.608, 1.0];
+  const ACCENT = [0.91, 0.91, 0.91]; // the Graphite accent #E8E8E8
 
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -531,7 +531,7 @@ function start() {
     if (frust > 0.01) {
       gl.useProgram(lineProg.p);
       gl.uniformMatrix4fv(lineProg.u.uVP, false, vp); gl.uniform2fv(lineProg.u.uShift, shiftV);
-      gl.uniform1f(lineProg.u.uAlpha, frust * (1 - assemble) * 0.6); gl.uniform3f(lineProg.u.uColor, 0.07, 0.07, 0.1);
+      gl.uniform1f(lineProg.u.uAlpha, frust * (1 - assemble) * 0.6); gl.uniform3f(lineProg.u.uColor, 0.08, 0.08, 0.08);
       gl.depthMask(false);
       gl.bindVertexArray(cloud.fillVao); gl.drawArrays(gl.TRIANGLES, 0, cloud.fillCount);
     }
@@ -550,7 +550,7 @@ function start() {
     if (frust > 0.01) {
       gl.useProgram(lineProg.p);
       gl.uniformMatrix4fv(lineProg.u.uVP, false, vp); gl.uniform2fv(lineProg.u.uShift, shiftV);
-      gl.uniform1f(lineProg.u.uAlpha, frust * 0.55); gl.uniform3fv(lineProg.u.uColor, IRIS);
+      gl.uniform1f(lineProg.u.uAlpha, frust * 0.55); gl.uniform3fv(lineProg.u.uColor, ACCENT);
       gl.depthMask(false);
       gl.bindVertexArray(cloud.lineVao); gl.drawArrays(gl.LINES, 0, cloud.lineCount);
     }
@@ -558,7 +558,7 @@ function start() {
     if (sweep) {
       const r = 0.62, y = sweepY, ring = [];
       for (let i = 0; i < 64; i++) { const a0 = (i / 64) * Math.PI * 2, a1 = ((i + 1) / 64) * Math.PI * 2; ring.push(Math.cos(a0) * r, y, Math.sin(a0) * r, Math.cos(a1) * r, y, Math.sin(a1) * r); }
-      drawDyn(ring, IRIS, 0.75, vp, shiftV);
+      drawDyn(ring, ACCENT, 0.75, vp, shiftV);
     }
     // Measuring tape: crosses on the picked points and the line between them, drawn on top.
     let labelShown = false;
@@ -578,7 +578,7 @@ function start() {
           labelShown = true;
         }
       }
-      drawDyn(v, [0.93, 0.93, 0.97], heroWeight, vp, shiftV);
+      drawDyn(v, ACCENT, heroWeight, vp, shiftV);
       gl.enable(gl.DEPTH_TEST);
     }
     if (label) label.hidden = !labelShown;

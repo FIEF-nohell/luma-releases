@@ -1,3 +1,5 @@
+<p><img src="site/brand/luma-app-icon.svg" width="72" height="72" alt="Luma logo"></p>
+
 # Luma releases
 
 Public Windows builds of Luma, a Windows 11 application that turns a video into a colored 3D point cloud. The source code is private; this repository only holds the builds and the installer script.
@@ -53,5 +55,5 @@ The older line `$env:LUMA_UNINSTALL = "1"; irm https://getluma.nohelll.com/scrip
 
 ## Repository layout
 
-- `site/`: the only folder Vercel publishes (`vercel.json`): `index.html` (the install and uninstall lines at https://getluma.nohelll.com), `script/install.ps1` (the installer), `script/uninstall.ps1` (the uninstaller), `script/version.ps1` (the version check) and `script/latest.json` (the newest build, read by `version.ps1` and by the app).
+- `site/`: the only folder Vercel publishes (`vercel.json`): `index.html` (the install and uninstall lines at https://getluma.nohelll.com), `script/install.ps1` (the installer), `script/uninstall.ps1` (the uninstaller), `script/version.ps1` (the version check) and `script/latest.json` (the newest build, read by `version.ps1` and by the app). Also the page's `assets/` (script, 3D scene, fonts), the icons (`favicon.svg`, `favicon.ico`, `apple-touch-icon.png`), the social card `og.png` and `brand/luma-app-icon.svg` (the logo above).
 - Releases: the builds, published here by the CI of the private Luma repository.
