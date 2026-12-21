@@ -6,11 +6,11 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#141414">
 <title>Luma: video in, point cloud out</title>
-<meta name="description" content="Luma is a Windows app that turns a phone video into a colored 3D point cloud and mesh, entirely on your own PC.">
+<meta name="description" content="Luma is a Windows app that turns a phone video into a colored 3D point cloud, a mesh, a Gaussian splat and a floor plan, entirely on your own PC.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://getluma.nohelll.com/">
 <meta property="og:title" content="Luma: video in, point cloud out">
-<meta property="og:description" content="A Windows app that turns a phone video into a colored 3D point cloud and mesh, entirely on your own PC.">
+<meta property="og:description" content="A Windows app that turns a phone video into a colored 3D point cloud, a mesh, a Gaussian splat and a floor plan, entirely on your own PC.">
 <meta property="og:image" content="https://getluma.nohelll.com/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -20,321 +20,384 @@
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
-  /* Graphite, the look of the app: flat dark panes, 1 px lines, radius 4, one near white accent. Spacing on a 4 px
-     grid (4 parts of one thing, 8 siblings, 12 groups, 16 sections, 24 blocks). */
+  /* The page is built like the app's window (Graphite): one surface of flush panes, separated by 1 px lines, radius 4,
+     one near white accent. The frame sits on the darker line colour; panes are a step lighter; the viewport, as in the
+     app, is darker than the panes so the scene reads as a screen. Spacing on a 4 px grid: 4 parts of one thing,
+     8 siblings, 12 groups, 16 sections inside a pane, 24 blocks. */
   @font-face {
     font-family: "Geist Mono"; font-style: normal; font-weight: 400; font-display: swap;
     src: url(/assets/fonts/geist-mono-latin-400.woff2) format("woff2");
   }
   :root {
-    --page: #141414; --pane: #1E1E1E; --hover: #242424; --input: #2A2A2A; --raised: #383838; --line: #2A2A2A;
+    --line: #2A2A2A; --floor: #0F0F0F; --page: #141414; --pane: #1C1C1C; --hover: #242424; --input: #2A2A2A; --raised: #383838;
     --accent: #E8E8E8; --on-accent: #141414;
-    --hi: #F0F0F0; --text: #DCDCDC; --mute: #969696; --faint: #7A7A7A;
-    --pad: clamp(16px, 5vw, 72px);
+    --hi: #F0F0F0; --text: #DCDCDC; --mute: #A0A0A0; --faint: #8A8A8A;
+    --frame: 1360px; --inset: clamp(16px, 4vw, 48px);
     --sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
     --display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
-    --mono: "Cascadia Mono", "Geist Mono", Consolas, monospace;
+    --mono: "Cascadia Mono", "Geist Mono", Consolas, ui-monospace, monospace;
   }
   *, *::before, *::after { box-sizing: border-box; }
-  html { background: var(--page); scroll-behavior: smooth; }
+  html { background: var(--floor); scroll-behavior: smooth; scroll-padding-top: 56px; }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-  body {
-    margin: 0; color: var(--text); background: transparent;
-    font: 400 16px/1.5 var(--sans);
-    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
-  }
+  body { margin: 0; color: var(--text); font: 400 16px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+  img { display: block; max-width: 100%; height: auto; }
   a { color: var(--hi); text-decoration-color: rgba(232, 232, 232, 0.4); text-underline-offset: 3px; }
-  a:hover { color: var(--accent); text-decoration-color: var(--accent); }
-  a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  a:hover { text-decoration-color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .skip { position: absolute; left: 8px; top: -48px; z-index: 10; padding: 8px 12px; border-radius: 4px; background: var(--accent); color: var(--on-accent); }
+  .skip:focus { top: 8px; }
+  p { margin: 0; }
+  h1, h2, h3 { margin: 0; color: var(--hi); font-family: var(--display); font-weight: 600; }
+  h2 { font-size: clamp(28px, 2.2vw + 14px, 40px); line-height: 1.1; letter-spacing: -0.02em; }
+  h3 { font-size: 18px; line-height: 1.3; letter-spacing: -0.005em; }
 
-  /* The scene sits behind the whole page. Without WebGL the plain page colour takes its place. */
-  #scene { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100lvh; z-index: -1; display: block; opacity: 0; transition: opacity 600ms ease; }
-  .gl-ready #scene { opacity: 1; transition: none; }
-  .backdrop { position: fixed; inset: 0; z-index: -2; pointer-events: none; background: var(--page); }
+  /* The window: a column of panes, 1 px lines between them, the frame's edges lined on wide screens. */
+  .frame { max-width: var(--frame); margin: 0 auto; background: var(--line); display: grid; gap: 1px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+  .frame > * { background: var(--pane); }
 
-  /* Top bar, like the app's own: the mark and the name on the left, the links on the right. */
-  .bar {
-    display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 var(--pad);
-    font-size: 14px; color: var(--mute); border-bottom: 1px solid var(--line); background: var(--page);
-  }
-  .bar .mark { width: 20px; height: 20px; color: var(--accent); flex: none; }
-  .bar strong { color: var(--hi); font-weight: 600; font-size: 15px; line-height: 20px; }
-  .bar nav { margin-left: auto; display: flex; gap: clamp(12px, 3vw, 24px); }
-  .bar nav a { color: var(--mute); text-decoration: none; padding: 4px 0; }
-  .bar nav a:hover { color: var(--hi); }
+  /* Title bar */
+  .bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 var(--inset); background: var(--page); border-bottom: 1px solid var(--line); }
+  .bar .home { display: flex; align-items: center; gap: 8px; color: var(--hi); text-decoration: none; font-weight: 600; font-size: 15px; line-height: 20px; }
+  .bar .mark { width: 20px; height: 20px; flex: none; color: var(--accent); }
+  .bar nav { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .bar nav a { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 4px; color: var(--mute); font-size: 14px; text-decoration: none; }
+  .bar nav a:hover { color: var(--hi); background: var(--hover); }
 
-  /* Hero */
-  .hero {
-    position: relative; touch-action: pan-y;
-    min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column;
-    padding-bottom: clamp(24px, 6vh, 72px);
-  }
-  .hero-body { margin-top: auto; padding: 0 var(--pad); max-width: 52rem; }
-  h1 {
-    margin: 0 0 16px; color: var(--hi);
-    font: 600 clamp(44px, 5.6vw, 88px)/1.0 var(--display); letter-spacing: -0.025em;
-  }
-  h1 span { display: block; }
-  .lead { margin: 0 0 24px; max-width: 34rem; color: var(--mute); font-size: clamp(16px, 0.4vw + 14px, 18px); }
-  .lead b { color: var(--text); font-weight: 600; }
-
-  .cmd {
-    display: flex; align-items: stretch; max-width: 40rem; border-radius: 4px; overflow: hidden;
-    background: var(--pane); border: 1px solid var(--line);
-  }
-  .cmd code {
-    flex: 1; min-width: 0; padding: 12px 16px; color: var(--hi); overflow-x: auto; white-space: nowrap;
-    font: 14px/20px var(--mono); scrollbar-width: thin;
-  }
-  .cmd code::before { content: "PS> "; color: var(--faint); }
-  .cmd button {
-    flex: none; min-width: 88px; border: 0; padding: 0 16px; cursor: pointer;
-    background: var(--accent); color: var(--on-accent); font: 600 14px var(--sans);
-    transition: background 120ms;
-  }
-  .cmd button:hover { background: #D1D1D1; }
+  /* Buttons and command boxes */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 4px; border: 1px solid var(--raised); background: var(--input); color: var(--hi); font: 600 14px var(--sans); text-decoration: none; cursor: pointer; }
+  .btn:hover { background: var(--raised); }
+  .cmd { display: flex; align-items: stretch; min-height: 48px; border: 1px solid var(--line); border-radius: 4px; background: var(--page); overflow: hidden; }
+  .cmd code { flex: 1; min-width: 0; display: block; align-self: center; padding: 14px 16px; color: var(--hi); font: 14px/20px var(--mono); overflow-wrap: normal; }
+  .cmd code::before { content: "PS>"; margin-right: 8px; color: var(--faint); }
+  .cmd button { flex: none; min-width: 88px; padding: 0 16px; border: 0; border-left: 1px solid var(--raised); background: var(--input); color: var(--hi); font: 600 14px var(--sans); cursor: pointer; }
+  .cmd button:hover { background: var(--raised); }
   .cmd button:focus-visible { outline-offset: -4px; }
-  .cmd.quiet button { background: var(--input); color: var(--text); border-left: 1px solid var(--raised); }
-  .cmd.quiet button:hover { background: var(--raised); }
-  .cmd.quiet code { color: var(--text); }
-  .meta { margin: 12px 0 0; font-size: 14px; color: var(--mute); display: flex; flex-wrap: wrap; gap: 4px 16px; }
-  .meta a { color: var(--text); }
+  .cmd.primary button { border-left: 0; background: var(--accent); color: var(--on-accent); }
+  .cmd.primary button:hover { background: #CFCFCF; }
+  .pitch .cmd code { font-size: 13px; padding-right: 12px; }
+  .pitch .cmd button { min-width: 72px; }
+  .nowrap { white-space: nowrap; }
 
-  /* The viewer bar: the look of the sculpture and a measure toggle, shaped like Luma's own segmented control. */
-  .hero.orbiting { cursor: grabbing; }
-  .hero.measuring { cursor: crosshair; }
-  .viewer {
-    position: absolute; right: var(--pad); bottom: clamp(24px, 6vh, 72px); z-index: 1;
-    display: flex; align-items: center; gap: 8px;
-  }
-  .seg {
-    display: inline-flex; gap: 2px; padding: 2px; border-radius: 4px;
-    background: var(--pane); border: 1px solid var(--line);
-  }
-  .seg button {
-    display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; border: 0; border-radius: 4px;
-    background: transparent; color: var(--mute); cursor: pointer; font: 400 13px var(--sans);
-    transition: background 120ms, color 120ms;
-  }
+  /* Hero: the promise on the left, the viewer on the right, like the inspector and the viewport of the app. */
+  .hero { display: grid; grid-template-columns: minmax(400px, 6fr) 7fr; gap: 1px; background: var(--line); min-height: min(calc(100svh - 56px), 860px); }
+  .hero > * { background: var(--pane); }
+  .pitch { display: flex; flex-direction: column; justify-content: center; gap: 24px; padding: 48px var(--inset); }
+  h1 { font-size: clamp(40px, 3.6vw + 12px, 64px); line-height: 0.98; letter-spacing: -0.03em; }
+  h1 span { display: block; }
+  .lead { max-width: 30rem; color: var(--mute); font-size: 18px; line-height: 1.5; }
+  .lead b { color: var(--text); font-weight: 600; }
+  .get { display: grid; gap: 12px; }
+  .get-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .build { color: var(--mute); font-size: 14px; }
+  .build a { color: var(--text); }
+  .terms { color: var(--faint); font-size: 13px; }
+
+  .viewport { position: relative; display: grid; grid-template-rows: auto 1fr auto; background: var(--page); min-height: 480px; touch-action: pan-y; }
+  .viewport.orbiting { cursor: grabbing; }
+  .viewport.measuring { cursor: crosshair; }
+  #scene { grid-row: 1 / 4; grid-column: 1; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 600ms ease; }
+  .gl-ready #scene { opacity: 1; transition: none; }
+  .viewer { grid-row: 1; grid-column: 1; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; }
+  .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 4px; background: var(--pane); border: 1px solid var(--line); }
+  .seg button { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; border: 0; border-radius: 4px; background: transparent; color: var(--mute); font: 400 13px var(--sans); cursor: pointer; }
   .seg button:hover { color: var(--text); background: var(--hover); }
   .seg button[aria-pressed="true"] { background: var(--raised); color: var(--hi); }
-  .seg button[data-measure][aria-pressed="true"] { color: var(--accent); }
-  .viewer .hint {
-    position: absolute; right: 0; bottom: calc(100% + 8px); margin: 0; white-space: nowrap;
-    font-size: 12px; color: var(--mute); visibility: hidden;
-  }
-  .measuring .viewer .hint { visibility: visible; }
-  .no-gl .viewer { display: none; }
-  .measure-label {
-    position: fixed; left: 0; top: 0; z-index: 2; pointer-events: none;
-    padding: 4px 8px; border-radius: 4px; background: var(--accent); color: var(--on-accent);
-    font: 400 13px var(--mono);
-  }
+  .seg button[data-measure][aria-pressed="true"], .seg button[data-cams][aria-pressed="true"] { color: var(--accent); }
+  .seg svg { flex: none; }
+  .viewer .hint { margin: 0 0 0 4px; color: var(--mute); font-size: 13px; }
+  .measuring .viewer .hint:empty { display: none; }
+  .statusbar { grid-row: 3; grid-column: 1; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; min-height: 32px; padding: 4px 12px; border-top: 1px solid var(--line); background: var(--pane); color: var(--mute); font-size: 12px; }
+  .statusbar .keys { margin-left: auto; }
+  .measure-label { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; padding: 4px 8px; border-radius: 4px; background: var(--accent); color: var(--on-accent); font: 400 13px var(--mono); }
   .measure-label[hidden] { display: none; }
+  .fallback { grid-row: 2; grid-column: 1; display: none; align-self: center; justify-self: center; padding: 24px; color: var(--mute); text-align: center; }
+  .no-gl .fallback { display: block; }
+  .no-gl #scene, .no-gl .viewer { display: none; }
 
-  /* The run: one panel per stage, the scene changes behind it. */
-  .run { position: relative; }
-  .run-intro { padding: 0 var(--pad); min-height: 40vh; display: flex; align-items: flex-end; }
-  .run-intro h2 { max-width: 20ch; }
-  h2 {
-    margin: 0 0 12px; color: var(--hi);
-    font: 600 clamp(28px, 3vw, 44px)/1.1 var(--display); letter-spacing: -0.02em;
-  }
-  .step { min-height: 100vh; min-height: 100svh; display: flex; align-items: center; padding: 0 var(--pad); }
-  .panel {
-    max-width: 28rem; padding: 24px; border-radius: 4px;
-    background: rgba(30, 30, 30, 0.94); border: 1px solid var(--line);
-  }
-  .panel h3 {
-    display: flex; align-items: baseline; gap: 12px; margin: 0 0 8px; color: var(--hi);
-    font: 600 clamp(20px, 1.2vw + 12px, 26px)/1.2 var(--display); letter-spacing: -0.01em;
-  }
-  .panel h3 .n { font: 400 13px var(--mono); color: var(--mute); letter-spacing: 0; }
-  .panel p { margin: 0; color: var(--mute); }
-  .panel .legend { display: flex; align-items: center; gap: 8px; margin-top: 16px; font-size: 12px; color: var(--mute); }
-  /* The app's depth colormap (viridis), the one place with a ramp: it is data, not decoration. */
-  .panel .ramp { width: 120px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #FDE725, #5DC863, #21908C, #3B528B, #440154); }
+  /* Sections: a heading row, then panes. */
+  section { scroll-margin-top: 56px; }
+  .head { display: grid; grid-template-columns: minmax(0, 5fr) 7fr; gap: 16px 24px; align-items: end; padding: 64px var(--inset) 32px; }
+  .head p { max-width: 36rem; color: var(--mute); }
+  .panes { display: grid; gap: 1px; background: var(--line); border-top: 1px solid var(--line); }
+  .panes > * { background: var(--pane); }
 
-  /* Plain sections after the run. */
-  .after { position: relative; padding: clamp(64px, 12vh, 136px) var(--pad) 0; }
-  .after > * { max-width: 68rem; }
-  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: clamp(24px, 5vw, 64px); margin-bottom: clamp(64px, 12vh, 128px); }
-  .cols > div > p { color: var(--mute); margin: 0 0 16px; max-width: 34rem; }
-  dl.formats { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 8px 24px; }
-  dl.formats dt { color: var(--text); }
-  dl.formats dd { margin: 0; color: var(--hi); font-family: var(--mono); font-size: 14px; padding-top: 2px; }
-  ul.needs { margin: 0; padding: 0; list-style: none; }
-  ul.needs li { padding: 12px 0; border-top: 1px solid var(--line); color: var(--mute); }
-  ul.needs li:last-child { border-bottom: 1px solid var(--line); }
-  ul.needs b { display: block; margin-bottom: 4px; color: var(--text); font-weight: 600; }
+  /* What you get: four outputs, each a picture of the app and a line of formats. */
+  .outputs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .output { display: grid; grid-template-rows: auto 1fr; }
+  .output .shot { background: var(--page); border-bottom: 1px solid var(--line); aspect-ratio: 16 / 10; overflow: hidden; }
+  .output .shot img { width: 100%; height: 100%; object-fit: cover; }
+  .output .text { display: grid; align-content: start; gap: 8px; padding: 24px var(--inset) 32px; }
+  .output p { color: var(--mute); max-width: 34rem; }
+  .formats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; padding: 0; list-style: none; }
+  .formats li { padding: 2px 8px; border-radius: 4px; background: var(--input); color: var(--text); font-size: 13px; line-height: 20px; }
 
-  .install {
-    padding: clamp(24px, 4vw, 48px); border-radius: 4px; margin-bottom: clamp(48px, 8vh, 80px);
-    background: var(--pane); border: 1px solid var(--line);
-  }
-  .install h2 { margin-bottom: 8px; }
-  .install > p { color: var(--mute); margin: 0 0 24px; max-width: 40rem; }
-  .install .label { margin: 0 0 8px; color: var(--text); font-weight: 600; font-size: 15px; }
-  .install .label small { font-weight: 400; color: var(--mute); font-size: 14px; }
-  .install .cmd { margin-bottom: 24px; max-width: none; background: var(--page); }
-  .install .links { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 8px; font-size: 15px; }
-  #build { color: var(--mute); font-size: 14px; margin: 16px 0 0; }
-  #build a { color: var(--text); }
+  /* How it works: the stage rail of the app, then the two screens it happens in. */
+  .rail { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; counter-reset: step; }
+  .rail li { position: relative; display: grid; gap: 8px; align-content: start; padding: 24px var(--inset) 32px; }
+  .rail li + li { border-left: 1px solid var(--line); }
+  .rail .n { display: inline-flex; align-items: center; gap: 8px; color: var(--mute); font-size: 13px; }
+  .rail .n::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--raised); }
+  .rail li:last-child .n::before { background: var(--accent); }
+  .rail p { color: var(--mute); }
+  .screens { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .screen { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 24px; align-items: end; padding: 32px var(--inset); background: var(--page) !important; }
+  .screen img { width: 295px; border: 1px solid var(--line); border-radius: 4px; }
+  .screen figcaption { display: grid; gap: 8px; padding-bottom: 8px; color: var(--mute); font-size: 14px; max-width: 18rem; }
+  .screen figcaption b { color: var(--hi); font-size: 16px; font-weight: 600; }
 
-  footer { padding: 24px var(--pad) 32px; border-top: 1px solid var(--line); background: var(--page); color: var(--mute); font-size: 13px; display: flex; flex-wrap: wrap; gap: 8px 24px; }
+  /* On your PC: the promise and the requirements side by side. */
+  .local { grid-template-columns: minmax(0, 5fr) 7fr; }
+  .local > div { padding: 32px var(--inset) 40px; }
+  .local .quiet { display: grid; gap: 12px; align-content: start; }
+  .local .quiet p { color: var(--mute); max-width: 32rem; }
+  .local .quiet p:first-child { color: var(--text); font-size: 18px; }
+  dl.req { margin: 0; display: grid; grid-template-columns: max-content 1fr; }
+  dl.req dt, dl.req dd { margin: 0; padding: 12px 0; border-top: 1px solid var(--line); }
+  dl.req dt { padding-right: 24px; color: var(--mute); font-size: 14px; }
+  dl.req dd { color: var(--text); }
+  dl.req dt:first-of-type, dl.req dt:first-of-type + dd { border-top: 0; padding-top: 0; }
+
+  /* Install: one row per command, like a settings list. */
+  .install-rows { display: grid; }
+  .install-row { display: grid; grid-template-columns: minmax(0, 5fr) 7fr; gap: 12px 24px; align-items: center; padding: 20px var(--inset); }
+  .install-row + .install-row { border-top: 1px solid var(--line); }
+  .install-row .what { display: grid; gap: 4px; }
+  .install-row .what b { color: var(--hi); font-weight: 600; }
+  .install-row .what span { color: var(--mute); font-size: 14px; }
+  .install-row .links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
+  .note { padding: 16px var(--inset) 24px; border-top: 1px solid var(--line); color: var(--mute); font-size: 14px; }
+
+  /* FAQ: rows that open, the chevron on the right. */
+  .faq { display: grid; }
+  .faq details + details { border-top: 1px solid var(--line); }
+  .faq summary { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 12px var(--inset); color: var(--hi); font-weight: 600; cursor: pointer; list-style: none; }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary::after { content: ""; margin-left: auto; width: 8px; height: 8px; border-right: 1.5px solid var(--mute); border-bottom: 1.5px solid var(--mute); transform: rotate(45deg) translate(-2px, -2px); flex: none; }
+  .faq details[open] summary::after { transform: rotate(-135deg) translate(-2px, -2px); }
+  .faq summary:hover { background: var(--hover); }
+  .faq code { font: 14px var(--mono); color: var(--text); }
+  .faq details p { max-width: 44rem; padding: 0 var(--inset) 20px; color: var(--mute); }
+
+  footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 20px var(--inset) 28px; background: var(--page) !important; color: var(--mute); font-size: 13px; }
   footer a { color: var(--text); }
 
-  .no-gl .step { min-height: auto; padding-top: 16px; padding-bottom: 16px; }
-  .no-gl .run-intro { min-height: auto; padding-top: 80px; padding-bottom: 16px; }
-  .no-gl .legend { display: none; }
-
-  @media (max-width: 899px) {
-    .hero-body { max-width: none; padding-top: 24px; background: var(--page); border-top: 1px solid var(--line); }
-    .hero { padding-bottom: 0; }
-    .viewer { position: relative; right: auto; bottom: auto; order: 1; align-self: flex-start; margin: 4px var(--pad) 0; }
-    .seg button { height: 28px; padding: 0 8px; font-size: 13px; }
-    .seg button .lbl { display: none; }
-    .viewer .hint { left: 0; right: auto; bottom: auto; top: calc(100% + 8px); }
-    .hero-body { order: 2; margin-top: max(16px, calc(100svh - 580px)); }
-    .hero { min-height: 0; }
-    h1 { font-size: clamp(40px, 11vw, 56px); }
-    .hero-body { padding-bottom: clamp(24px, 6vh, 72px); }
-    .step { align-items: flex-end; padding-bottom: 8svh; }
-    .panel { max-width: none; width: 100%; }
-    .run-intro { min-height: 30vh; }
+  @media (max-width: 1199px) {
+    .pitch .cmd { flex-direction: column; }
+    .pitch .cmd button { min-height: 40px; }
   }
-  @media (max-width: 520px) {
+  @media (max-width: 1023px) {
+    .hero { grid-template-columns: 1fr; min-height: 0; }
+    .pitch { padding-top: 40px; }
+    .viewport { min-height: 0; aspect-ratio: 4 / 3; order: -1; }
+    .head { grid-template-columns: 1fr; padding-top: 48px; padding-bottom: 24px; }
+    .rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .rail li:nth-child(3) { border-left: 0; border-top: 1px solid var(--line); }
+    .rail li:nth-child(4) { border-top: 1px solid var(--line); }
+    .local { grid-template-columns: 1fr; }
+    .install-row { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 719px) {
+    .outputs, .screens { grid-template-columns: 1fr; }
+    .screen { grid-template-columns: 1fr; justify-items: center; }
+    .screen figcaption { max-width: none; justify-self: stretch; }
+    .rail { grid-template-columns: 1fr; }
+    .rail li + li { border-left: 0; border-top: 1px solid var(--line); }
+    .viewport { aspect-ratio: 1 / 1; }
+    .statusbar .keys { display: none; }
+    .seg button { padding: 0 8px; }
+    .seg button .lbl { display: none; }
     .bar nav a.wide { display: none; }
     .cmd { flex-direction: column; }
-    .cmd button { min-height: 44px; }
-    .cmd.quiet button { border-left: 0; border-top: 1px solid var(--raised); }
-    .cmd code { font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
-    .install { padding: 24px 16px; }
-    dl.formats { grid-template-columns: 1fr; gap: 4px; }
-    .meta span { display: none; }
-    dl.formats dd { margin-bottom: 12px; }
+    .cmd code { font-size: 13px; }
+    .cmd button { min-height: 44px; border-left: 0; border-top: 1px solid var(--raised); }
+    .cmd.primary button { border-top: 0; }
+    dl.req { grid-template-columns: 1fr; }
+    dl.req dt { padding-bottom: 0; }
+    dl.req dd { border-top: 0; padding-top: 4px; }
+    dl.req dt:first-of-type + dd { padding-top: 4px; }
   }
 </style>
 </head>
 <body>
-<div class="backdrop" aria-hidden="true"></div>
-<canvas id="scene" aria-hidden="true"></canvas>
-
-<header class="hero" data-stage="0">
-  <div class="bar">
-    <svg class="mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><path d="M22.211 11.1067A10.25 10.25 0 1 1 12.8933 1.789"/><circle cx="19.2478" cy="4.7522" r="3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></svg><strong>Luma</strong>
-    <nav aria-label="Site">
-      <a href="#run" class="wide">How it works</a>
-      <a href="#install">Install</a>
-      <a href="https://github.com/FIEF-nohell/luma-releases/releases">Releases</a>
-    </nav>
-  </div>
-  <div class="hero-body">
-    <h1><span>Video in.</span><span>Point cloud out.</span></h1>
-    <p class="lead">Luma is a Windows app that turns a phone video into a <b>colored 3D point cloud and mesh</b>. It runs on your own PC and graphics card. Nothing is uploaded.</p>
-    <div class="cmd"><code>irm https://getluma.nohelll.com/script/install.ps1 | iex</code><button type="button" data-copy="irm https://getluma.nohelll.com/script/install.ps1 | iex">Copy</button></div>
-    <p class="meta"><span>Paste into PowerShell and press Enter. Run it again to update.</span><a href="#install">Download, version check and uninstall</a></p>
-  </div>
-  <div class="viewer" role="toolbar" aria-label="Viewer">
-    <div class="seg" role="group" aria-label="Look">
-      <button type="button" data-look="color" aria-pressed="true">Color</button><button type="button" data-look="depth" aria-pressed="false">Depth</button><button type="button" data-look="splat" aria-pressed="false">Splat</button><button type="button" data-look="mesh" aria-pressed="false">Mesh</button>
-    </div>
-    <div class="seg">
-      <button type="button" data-measure aria-pressed="false" aria-label="Measure" title="Measure between two points"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M1.5 11.5l10-10 3 3-10 10z M4 9l1.5 1.5 M6 7l1 1 M8 5l1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span class="lbl">Measure</span></button>
-    </div>
-    <p class="hint" id="viewer-hint" aria-live="polite"></p>
-  </div>
+<a class="skip" href="#main">Skip to the content</a>
+<div class="frame">
+<header class="bar">
+  <a class="home" href="/" aria-label="Luma, home"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><path d="M22.211 11.1067A10.25 10.25 0 1 1 12.8933 1.789"/><circle cx="19.2478" cy="4.7522" r="3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></svg><strong>Luma</strong></a>
+  <nav aria-label="Site">
+    <a href="#outputs" class="wide">What you get</a>
+    <a href="#how" class="wide">How it works</a>
+    <a href="#install">Install</a>
+    <a href="#faq" class="wide">FAQ</a>
+    <a href="https://github.com/FIEF-nohell/luma-releases/releases">Releases</a>
+  </nav>
 </header>
-<div id="measure-label" class="measure-label" hidden></div>
 
-<main>
-  <section class="run" id="run" aria-labelledby="run-title">
-    <div class="run-intro"><h2 id="run-title">What happens when you press Start</h2></div>
+<main id="main">
+  <div class="hero">
+    <div class="pitch">
+      <h1><span>Video in.</span><span>Point cloud out.</span></h1>
+      <p class="lead">Luma turns a phone video into a <b>colored 3D point cloud, a mesh, a Gaussian splat and a floor plan</b>. It runs on your own Windows PC and graphics card. Nothing is uploaded.</p>
+      <div class="get">
+        <div class="cmd primary"><code><span class="nowrap">irm https://getluma.nohelll.com/script/</span><wbr><span class="nowrap">install.ps1 | iex</span></code><button type="button" data-copy="irm https://getluma.nohelll.com/script/install.ps1 | iex">Copy</button></div>
+        <div class="get-row">
+          <a class="btn" id="zip" data-zip href="https://github.com/FIEF-nohell/luma-releases/releases/latest">Download the zip</a>
+          <p class="build" id="build" data-build>Latest build: checking</p>
+        </div>
+        <p class="terms">Paste the line into PowerShell and press Enter; run it again to update. Free for personal, <span class="nowrap">non-commercial</span> use.</p>
+      </div>
+    </div>
 
-    <article class="step" data-stage="1">
-      <div class="panel">
-        <h3><span class="n">1</span>Frames</h3>
-        <p>Luma takes sharp frames from your clip. Before you start, it checks them for blur, darkness and too little camera movement, so you hear about a bad clip before the long part starts.</p>
+    <div class="viewport" aria-label="A point cloud you can turn, in the style of Luma's viewer">
+      <canvas id="scene" aria-hidden="true"></canvas>
+      <div class="viewer" role="toolbar" aria-label="Viewer">
+        <div class="seg" role="group" aria-label="Look">
+          <button type="button" data-look="color" aria-pressed="true">Color</button><button type="button" data-look="depth" aria-pressed="false">Depth</button><button type="button" data-look="splat" aria-pressed="false">Splat</button><button type="button" data-look="mesh" aria-pressed="false">Mesh</button>
+        </div>
+        <div class="seg" role="group" aria-label="Tools">
+          <button type="button" data-cams aria-pressed="false" title="Show the capture cameras"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 4.5h8v7H2z M10 7l4-2v6l-4-2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span class="lbl">Cameras</span></button><button type="button" data-measure aria-pressed="false" title="Measure between two points"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M1.5 11.5l10-10 3 3-10 10z M4 9l1.5 1.5 M6 7l1 1 M8 5l1.5 1.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span class="lbl">Measure</span></button>
+        </div>
+        <p class="hint" id="viewer-hint" aria-live="polite"></p>
       </div>
-    </article>
-    <article class="step" data-stage="2">
-      <div class="panel">
-        <h3><span class="n">2</span>Camera poses</h3>
-        <p>COLMAP works out where the phone was for every frame and matches features between them. You watch the camera path and a sparse cloud grow while it works.</p>
-      </div>
-    </article>
-    <article class="step" data-stage="3">
-      <div class="panel">
-        <h3><span class="n">3</span>Dense depth</h3>
-        <p>Every frame gets a depth map, computed on your NVIDIA GPU. Here the points are colored by distance, the way Luma's depth view shows them.</p>
-        <div class="legend" aria-hidden="true"><span>near</span><span class="ramp"></span><span>far</span></div>
-      </div>
-    </article>
-    <article class="step" data-stage="4">
-      <div class="panel">
-        <h3><span class="n">4</span>Fusion</h3>
-        <p>The depth maps merge into one colored point cloud. Each stage is cached in the session, so a stopped or failed run picks up where it left off.</p>
-      </div>
-    </article>
-    <article class="step" data-stage="5">
-      <div class="panel">
-        <h3><span class="n">5</span>Mesh and tools</h3>
-        <p>Build a mesh or a Gaussian splat if you want one (try Splat and Mesh in the viewer at the top). Measure between two points, set the scale from one known length or an AprilTag, set the floor and cut away what you don't need.</p>
-      </div>
-    </article>
+      <div id="measure-label" class="measure-label" hidden></div>
+      <p class="fallback">This preview needs WebGL 2. The pictures below show the real app.</p>
+      <div class="statusbar"><span id="viewer-status">Color</span><span class="keys">Drag to turn, Ctrl and wheel to zoom, double click to reset</span></div>
+    </div>
+  </div>
+
+  <section id="outputs" aria-labelledby="outputs-title">
+    <div class="head">
+      <h2 id="outputs-title">What you get</h2>
+      <p>Every run is a folder on your disk. Open the results in Luma's viewer or export them for other tools; with a scale set, exports are in metres, Z up, the floor at zero.</p>
+    </div>
+    <div class="panes outputs">
+      <article class="output">
+        <div class="shot"><img src="/assets/app/cloud.webp" width="1200" height="750" loading="lazy" alt="Luma's viewer showing a colored point cloud of a procedural city, with the Layers panel on the right"></div>
+        <div class="text">
+          <h3>Colored point cloud</h3>
+          <p>The camera path and a depth map for every frame, fused into one cloud. Show it by color, depth or height.</p>
+          <ul class="formats" aria-label="Formats"><li>PLY</li><li>XYZ</li><li>PCD</li><li>LAS</li></ul>
+        </div>
+      </article>
+      <article class="output">
+        <div class="shot"><img src="/assets/app/mesh.webp" width="1200" height="750" loading="lazy" alt="Luma's viewer showing a mesh with its edges"></div>
+        <div class="text">
+          <h3>Mesh</h3>
+          <p>A surface built from the cloud, ready for a 3D tool, a game engine or a slicer.</p>
+          <ul class="formats" aria-label="Formats"><li>PLY</li><li>OBJ</li><li>STL</li><li>GLB</li></ul>
+        </div>
+      </article>
+      <article class="output">
+        <div class="shot"><img src="/assets/app/splat.webp" width="1200" height="750" loading="lazy" alt="Luma's Splat tab showing a Gaussian splat"></div>
+        <div class="text">
+          <h3>Gaussian splat</h3>
+          <p>Trained on your graphics card and shown in its own Splat tab by Luma's renderer, in Preview, Full or Max quality. Splat only is faster than a point cloud and copes with glossy scenes.</p>
+          <ul class="formats" aria-label="Formats"><li>PLY</li></ul>
+        </div>
+      </article>
+      <article class="output">
+        <div class="shot"><img src="/assets/app/measure.webp" width="1200" height="750" loading="lazy" alt="Luma's viewer showing the city cloud colored by height"></div>
+        <div class="text">
+          <h3>Floor plan and measurements</h3>
+          <p>Set the scale from one known length or an AprilTag, set the floor, then measure distances, heights, paths and areas and export a floor plan.</p>
+          <ul class="formats" aria-label="Formats"><li>PNG</li><li>SVG</li><li>DXF</li></ul>
+        </div>
+      </article>
+    </div>
   </section>
 
-  <div class="after" data-stage="6">
-    <div class="cols">
+  <section id="how" aria-labelledby="how-title">
+    <div class="head">
+      <h2 id="how-title">How it works</h2>
+      <p>Four steps, one window. Each stage of a run is cached in its session folder, so a stopped or failed run picks up where it left off.</p>
+    </div>
+    <ol class="panes rail">
+      <li><span class="n">1</span><h3>Open a video</h3><p>Drop a clip from your phone onto Luma or open it from the File menu.</p></li>
+      <li><span class="n">2</span><h3>Choose what to make</h3><p>Point cloud, Splat or Both. One choice; the rest has sensible defaults in Settings.</p></li>
+      <li><span class="n">3</span><h3>Reconstruct</h3><p>Luma picks sharp frames, finds where the camera was, computes depth on your NVIDIA GPU and fuses the cloud, or trains the splat. Full splat training of a 5 second 720p clip takes about 4 minutes on an RTX 3080.</p></li>
+      <li><span class="n">4</span><h3>Export</h3><p>Point cloud, mesh, splat or floor plan: pick one, pick a folder.</p></li>
+    </ol>
+    <div class="panes screens">
+      <figure class="screen"><img src="/assets/app/project.webp" width="295" height="460" loading="lazy" alt="The Project view of Luma's inspector: frames of the opened video, What to make set to Point cloud, and the Reconstruct button"><figcaption><b>Project</b>The frames of the video, What to make and Reconstruct, in the inspector next to the video.</figcaption></figure>
+      <figure class="screen"><img src="/assets/app/export.webp" width="295" height="460" loading="lazy" alt="The Export section of Luma's inspector with one row each for the point cloud, the mesh, the splat and the floor plan"><figcaption><b>Export</b>One row per result: point cloud, mesh, splat and floor plan, each with its format. A row that does not apply says why.</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="local" aria-labelledby="local-title">
+    <div class="head">
+      <h2 id="local-title">Runs on your PC</h2>
+      <p>No account, no cloud service, no upload.</p>
+    </div>
+    <div class="panes local">
+      <div class="quiet">
+        <p>Your video stays on your disk. Every stage runs on your own processor and graphics card, and the results are plain files in a folder you choose.</p>
+        <p>The only thing Luma asks the internet for is the number of the newest build, once a day, and you can turn that off in Settings.</p>
+      </div>
       <div>
-        <h2>Open files you own</h2>
-        <p>Every run is a folder on your disk. With a scale set, exports are in metres, Z up, the floor at zero.</p>
-        <dl class="formats">
-          <dt>Point cloud</dt><dd>PLY, XYZ, PCD, LAS</dd>
-          <dt>Mesh</dt><dd>PLY, OBJ, GLB</dd>
-          <dt>Floor plan</dt><dd>PNG, SVG, DXF</dd>
-          <dt>Camera path</dt><dd>JSON, TUM</dd>
-          <dt>Also</dt><dd>COLMAP model, splat</dd>
+        <dl class="req">
+          <dt>System</dt><dd>Windows 11, 64 bit. No administrator rights needed to install.</dd>
+          <dt>Reconstruct</dt><dd>An NVIDIA graphics card of the Turing generation or newer (GeForce GTX 16, RTX 20 or newer) with at least 4 GB of video memory.</dd>
+          <dt>Viewer</dt><dd>A graphics card with OpenGL 4.5. Without an NVIDIA card Luma still opens and shows PLY, OBJ, glTF, GLB and STL files and splats.</dd>
         </dl>
       </div>
-      <div>
-        <h2>What it needs</h2>
-        <ul class="needs">
-          <li><b>Windows 11, 64-bit</b>No administrator rights needed to install.</li>
-          <li><b>An NVIDIA GPU, Turing or newer, 4 GB of video memory</b>The dense stage runs on CUDA. A GTX 16 or RTX card works.</li>
-          <li><b>A clip with texture and overlap</b>Walk around the subject slowly. Glass, glossy paint and plain white walls leave holes, because there is nothing to match.</li>
-        </ul>
-      </div>
     </div>
+  </section>
 
-    <section class="install" id="install" aria-labelledby="install-title">
+  <section id="install" aria-labelledby="install-title">
+    <div class="head">
       <h2 id="install-title">Install</h2>
       <p>Each line downloads a short script from this site and runs it in PowerShell. Read <a href="/script/install.ps1">install.ps1</a> first if you like. It checks the SHA256 of the download before it installs anything.</p>
-
-      <p class="label">Install or update</p>
-      <div class="cmd"><code>irm https://getluma.nohelll.com/script/install.ps1 | iex</code><button type="button" data-copy="irm https://getluma.nohelll.com/script/install.ps1 | iex">Copy</button></div>
-
-      <p class="label">Which build is the newest <small>(changes nothing)</small></p>
-      <div class="cmd quiet"><code>irm https://getluma.nohelll.com/script/version.ps1 | iex</code><button type="button" data-copy="irm https://getluma.nohelll.com/script/version.ps1 | iex">Copy</button></div>
-
-      <p class="label">Uninstall <small>(keeps your sessions)</small></p>
-      <div class="cmd quiet"><code>irm https://getluma.nohelll.com/script/uninstall.ps1 | iex</code><button type="button" data-copy="irm https://getluma.nohelll.com/script/uninstall.ps1 | iex">Copy</button></div>
-
-      <div class="links">
-        <a id="zip" href="https://github.com/FIEF-nohell/luma-releases/releases/latest">Download the zip</a>
-        <a href="https://github.com/FIEF-nohell/luma-releases/releases">All releases</a>
-        <a href="https://github.com/FIEF-nohell/luma-releases#readme">Install options</a>
+    </div>
+    <div class="panes">
+      <div class="install-rows">
+        <div class="install-row">
+          <p class="what"><b>Install or update</b><span>Into %LOCALAPPDATA%\Programs\Luma, with a Start menu shortcut.</span></p>
+          <div class="cmd primary"><code><span class="nowrap">irm https://getluma.nohelll.com/script/</span><wbr><span class="nowrap">install.ps1 | iex</span></code><button type="button" data-copy="irm https://getluma.nohelll.com/script/install.ps1 | iex">Copy</button></div>
+        </div>
+        <div class="install-row">
+          <p class="what"><b>Which build is the newest</b><span>Changes nothing.</span></p>
+          <div class="cmd"><code><span class="nowrap">irm https://getluma.nohelll.com/script/</span><wbr><span class="nowrap">version.ps1 | iex</span></code><button type="button" data-copy="irm https://getluma.nohelll.com/script/version.ps1 | iex">Copy</button></div>
+        </div>
+        <div class="install-row">
+          <p class="what"><b>Uninstall</b><span>Removes the program and keeps your sessions.</span></p>
+          <div class="cmd"><code><span class="nowrap">irm https://getluma.nohelll.com/script/</span><wbr><span class="nowrap">uninstall.ps1 | iex</span></code><button type="button" data-copy="irm https://getluma.nohelll.com/script/uninstall.ps1 | iex">Copy</button></div>
+        </div>
+        <div class="install-row">
+          <p class="what"><b>Manual install</b><span>Check the zip against its .sha256 file, extract it and start Luma\luma.exe.</span></p>
+          <div class="links">
+            <a class="btn" data-zip href="https://github.com/FIEF-nohell/luma-releases/releases/latest">Download the zip</a>
+            <a href="https://github.com/FIEF-nohell/luma-releases/releases">All releases</a>
+            <a href="https://github.com/FIEF-nohell/luma-releases#readme">Install options</a>
+          </div>
+        </div>
       </div>
-      <p id="build">Latest build: checking</p>
-    </section>
-  </div>
+      <p class="note">The builds are not code signed yet. If Windows shows "Unknown publisher" on the first start, choose More info, then Run anyway. <span data-build></span></p>
+    </div>
+  </section>
+
+  <section id="faq" aria-labelledby="faq-title">
+    <div class="head">
+      <h2 id="faq-title">Questions</h2>
+    </div>
+    <div class="panes">
+      <div class="faq">
+        <details><summary>Is anything uploaded?</summary><p>No. Your videos, the reconstruction and every export stay on your PC. Once a day Luma reads a small file on this site with the number of the newest build; Settings, Updates turns that off. The site itself sets no cookies and tracks nothing.</p></details>
+        <details><summary>Which graphics card do I need?</summary><p>For Reconstruct, an NVIDIA card of the Turing generation or newer with at least 4 GB of video memory: a GeForce GTX 16 or any RTX card. With less than 6 GB Luma picks the low quality profile on its own. Viewing files works on any card with OpenGL 4.5.</p></details>
+        <details><summary>Where do my files go?</summary><p>Each run is a session folder in your sessions folder, which you can change in Settings. Exports go where you choose. Settings, logs and caches live in %LOCALAPPDATA%\Luma.</p></details>
+        <details><summary>How do I uninstall?</summary><p>Run <code><span class="nowrap">irm https://getluma.nohelll.com/script/</span><wbr><span class="nowrap">uninstall.ps1 | iex</span></code> in PowerShell. It removes the program however you installed it and keeps your sessions; at the end it asks whether to move the settings and the sessions to the Recycle Bin, and the answer is No unless you say otherwise.</p></details>
+        <details><summary>What does it cost?</summary><p>Nothing. Luma is free for personal, non-commercial use. The source code is private; the builds and the install scripts are public on GitHub.</p></details>
+      </div>
+    </div>
+  </section>
 </main>
 
 <footer>
   <span>Luma for Windows 11</span>
   <a href="https://github.com/FIEF-nohell/luma-releases">luma-releases on GitHub</a>
+  <span>Free for personal, non-commercial use.</span>
   <span>No cookies, no tracking.</span>
 </footer>
+</div>
 
 <script src="/assets/page.js" defer></script>
 <script type="module" src="/assets/scene.js"></script>

@@ -2,7 +2,16 @@
 
 # Luma releases
 
-Public Windows builds of Luma, a Windows 11 application that turns a video into a colored 3D point cloud. The source code is private; this repository only holds the builds and the installer script.
+Public Windows builds of Luma, a Windows 11 application that turns a phone video into a colored 3D point cloud, a mesh, a Gaussian splat and a floor plan, on your own PC. The source code is private; this repository only holds the builds, the install scripts and the website at https://getluma.nohelll.com.
+
+## What it does
+
+- Reconstruct a video into a colored point cloud, a Gaussian splat, or both (one choice: What to make).
+- Build a mesh from the cloud and export it as PLY, OBJ, STL or GLB.
+- Show a Gaussian splat in its own Splat tab with Luma's own renderer, in Preview, Full or Max quality.
+- Set the scale from one known length or an AprilTag, measure distances, heights, paths and areas, and export a floor plan as PNG, SVG or DXF.
+- Open PLY, OBJ, glTF, GLB and STL files in the viewer.
+- Everything runs locally. Nothing is uploaded.
 
 ## Install
 
@@ -45,7 +54,8 @@ The older line `$env:LUMA_UNINSTALL = "1"; irm https://getluma.nohelll.com/scrip
 ## Requirements
 
 - Windows 11, 64 bit.
-- A GPU with OpenGL 4.5 for the viewer. Dense depth runs on DirectML (a Direct3D 12 GPU); without it the sparse point cloud still works.
+- Reconstruct needs an NVIDIA GPU of the Turing generation or newer (GeForce GTX 16, RTX 20 or newer) with at least 4 GB of video memory; the dense stage runs on it.
+- The viewer needs a GPU with OpenGL 4.5. Without an NVIDIA GPU, Luma still opens and shows files.
 
 ## Notes
 
@@ -55,5 +65,5 @@ The older line `$env:LUMA_UNINSTALL = "1"; irm https://getluma.nohelll.com/scrip
 
 ## Repository layout
 
-- `site/`: the only folder Vercel publishes (`vercel.json`): `index.html` (the install and uninstall lines at https://getluma.nohelll.com), `script/install.ps1` (the installer), `script/uninstall.ps1` (the uninstaller), `script/version.ps1` (the version check) and `script/latest.json` (the newest build, read by `version.ps1` and by the app). Also the page's `assets/` (script, 3D scene, fonts), the icons (`favicon.svg`, `favicon.ico`, `apple-touch-icon.png`), the social card `og.png` and `brand/luma-app-icon.svg` (the logo above).
+- `site/`: the only folder Vercel publishes (`vercel.json`): `index.html` (the website at https://getluma.nohelll.com), `script/install.ps1` (the installer), `script/uninstall.ps1` (the uninstaller), `script/version.ps1` (the version check) and `script/latest.json` (the newest build, read by `version.ps1` and by the app). Also the page's `assets/` (`page.js`, the 3D scene `scene.js`, the pictures of the app in `assets/app/`, the fonts), the icons (`favicon.svg`, `favicon.ico`, `apple-touch-icon.png`), the social card `og.png` and `brand/luma-app-icon.svg` (the logo above).
 - Releases: the builds, published here by the CI of the private Luma repository.
